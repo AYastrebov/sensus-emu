@@ -4,9 +4,9 @@
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
-machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 6 patches
+machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 7 patches
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
-machine/pgo.sh                        # optional, 10 min, needs a unit: profile-guided rebuild, the start a seventh faster
+machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a unit: profile-guided rebuild, the start a seventh faster (a Mac: a fifth)
 ./ihu doctor
 ```
 

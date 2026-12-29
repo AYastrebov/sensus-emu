@@ -1,11 +1,32 @@
 #!/bin/sh
 # pgo.sh : build QEMU once more with what two starts of the unit teach the compiler about it (profile-guided
 # optimisation). The start of the unit then takes about a seventh less time. Needs a unit (./ihu import DUMP) and
-# a finished build (setup.sh, ninja); takes about ten minutes, in which the emulator must not be used.
+# a finished build (setup.sh, ninja); takes about ten minutes (a Mac: about five), in which the emulator must not be used.
 # Again after a change to the machine or to QEMU: the old lesson still fits most of it, a new one fits all.
 set -e
 M=$(cd "$(dirname "$0")" && pwd); D=$(dirname "$M"); B=$D/build
 cd "$B"
+if [ "$(uname)" = Darwin ]; then
+  # clang: each run leaves a file of counts, llvm-profdata (Xcode's) makes one of them, and the build reads that
+  P=$B/pgo-runs; rm -rf "$P"; mkdir "$P"
+  ./pyvenv/bin/meson configure -Db_pgo=generate
+  ninja qemu-system-arm
+  cd "$D"
+  export LLVM_PROFILE_FILE="$P/%p.profraw"
+  ./ihu run 110 -o out/pgo1 > /dev/null 2>&1 & one=$!
+  ./ihu run 110 --smp 4 -o out/pgo > /dev/null 2>&1 & four=$!
+  wait $one || true; wait $four || true
+  unset LLVM_PROFILE_FILE
+  cd "$B"
+  n=$(ls "$P" | wc -l)
+  [ "$n" -ge 2 ] || { echo "a start left no counts (see out/pgo1, out/pgo); the build measures and is slow: run this again"; exit 1; }
+  xcrun llvm-profdata merge -o default.profdata "$P"/*.profraw
+  rm -rf "$P"
+  ./pyvenv/bin/meson configure -Db_pgo=use
+  ninja qemu-system-arm
+  echo "done: ./ihu bench shows the gain"
+  exit 0
+fi
 find . -name '*.gcda' -delete
 ./pyvenv/bin/meson configure -Db_pgo=generate
 ninja qemu-system-arm

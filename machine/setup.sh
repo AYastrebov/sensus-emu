@@ -38,6 +38,9 @@ grep -q "IHU:" "$S/accel/tcg/cputlb.c" || patch -d "$S" -p1 < "$M/qemu-speed.pat
 grep -q "IHU:" "$S/ui/cocoa.m" || patch -d "$S" -p1 < "$M/qemu-cocoa-nap.patch"
 # a fifth, also for a Mac only: a taken lock is tried for a moment before macOS puts the thread to sleep
 grep -q "IHU:" "$S/util/qemu-thread-posix.c" || patch -d "$S" -p1 < "$M/qemu-mac-lock.patch"
+# and one more for speed: after a flush, the block found before is checked instead of searched for; on a Mac, the switch between
+# writing and running translated code is made only when needed
+grep -q "IHU, again:" "$S/accel/tcg/cpu-exec.c" || patch -d "$S" -p1 < "$M/qemu-lookup.patch"
 mkdir -p "$D/build" && cd "$D/build"
 # built for speed: whole-program optimisation, no position-independent code, no plugins (a sixth off the start).
 # The last three flags only matter to machine/pgo.sh, which makes it faster again; they are GCC's.

@@ -279,8 +279,8 @@ pub fn log_folder(out: &Path) -> Res<()> {
     if out.is_dir() {
         let ours = out.join("ihu.lock").exists() || out.join("ser0.txt").exists();
         // what does not make it somebody's: the Finder's note of its window, and folders of logs of ours
-        // (out/bench and out/check are there before anything is in out itself)
-        let empty = std::fs::read_dir(out).map(|d| d.flatten().all(|e| e.file_name() == ".DS_Store" || e.path().join("ihu.lock").exists())).unwrap_or(false);
+        // (out/bench and out/check are there before anything is in out itself), and out/essential (disk.rs)
+        let empty = std::fs::read_dir(out).map(|d| d.flatten().all(|e| e.file_name() == ".DS_Store" || e.file_name() == "essential" || e.path().join("ihu.lock").exists())).unwrap_or(false);
         if !ours && !empty {
             return err(format!("{} has files and is no folder of logs of ours (no ihu.lock, no ser0.txt): give an empty or a new folder", out.display()));
         }
@@ -361,6 +361,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         assert!(log_folder(&t).is_ok() && t.is_dir(), "a new folder is made");
         assert!(log_folder(&t).is_ok(), "an empty one is taken");
+        std::fs::create_dir(t.join("essential")).unwrap();
+        assert!(log_folder(&t).is_ok(), "the two libraries for apps are put there before the first run");
         std::fs::write(t.join("thesis.txt"), "mine").unwrap();
         assert!(log_folder(&t).unwrap_err().contains("no folder of logs of ours"));
         std::fs::write(t.join("ser0.txt"), "old").unwrap();

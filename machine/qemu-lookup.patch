@@ -1,0 +1,87 @@
+diff --color -ru a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -251,6 +251,26 @@
+         goto hit;
+     }
+ 
++    /*
++     * IHU, again: the entry is from before a flush, and most often still
++     * right: Windows CE invalidates the whole TLB for one page. The search
++     * below would find the block by its physical address; if that is what
++     * the program counter leads to now, it is this block. One on two pages
++     * takes the long way. An invalidated block has CF_INVALID and does not
++     * match; the memory of blocks is used again only after tb_flush(), which
++     * empties this cache (tb-maint.c).
++     */
++    if (tb && jc->array[hash].gen != gen &&
++        jc->array[hash].pc == s.pc &&
++        tb->cs_base == s.cs_base &&
++        tb->flags == s.flags &&
++        tb_cflags(tb) == s.cflags &&
++        tb_page_addr1(tb) == -1 &&
++        get_page_addr_code(cpu_env(cpu), s.pc) == tb_page_addr0(tb)) {
++        jc->array[hash].gen = gen;
++        goto hit;
++    }
++
+     tb = tb_htable_lookup(cpu, s);
+     if (tb == NULL) {
+         return NULL;
+diff --color -ru a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -780,6 +780,12 @@
+ 
+     CPU_FOREACH(cpu) {
+         tcg_flush_jmp_cache(cpu);
++        /* IHU, again: stale entries are looked at too (tb_lookup) */
++        if (cpu->tb_jmp_cache) {
++            for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
++                qatomic_set(&cpu->tb_jmp_cache->array[i].tb, NULL);
++            }
++        }
+     }
+ 
+     qht_reset_size(&tb_ctx.htable, CODE_GEN_HTABLE_SIZE);
+diff --color -ru a/include/qemu/osdep.h b/include/qemu/osdep.h
+--- a/include/qemu/osdep.h
++++ b/include/qemu/osdep.h
+@@ -845,14 +845,24 @@
+  * for the current thread.
+  */
+ #ifdef __APPLE__
++/* IHU: what this thread has now (1 execute, 0 write, -1 not known): the
++ * switch is made before each run of a block, and is seldom needed */
++extern __thread int qemu_thread_jit_now;
++
+ static inline void qemu_thread_jit_execute(void)
+ {
+-    pthread_jit_write_protect_np(true);
++    if (qemu_thread_jit_now != 1) {
++        pthread_jit_write_protect_np(true);
++        qemu_thread_jit_now = 1;
++    }
+ }
+ 
+ static inline void qemu_thread_jit_write(void)
+ {
+-    pthread_jit_write_protect_np(false);
++    if (qemu_thread_jit_now != 0) {
++        pthread_jit_write_protect_np(false);
++        qemu_thread_jit_now = 0;
++    }
+ }
+ #else
+ static inline void qemu_thread_jit_write(void) {}
+diff --color -ru a/util/osdep.c b/util/osdep.c
+--- a/util/osdep.c
++++ b/util/osdep.c
+@@ -619,3 +619,7 @@
+     return fsync(fd);
+ #endif
+ }
++
++#ifdef __APPLE__
++__thread int qemu_thread_jit_now = -1; /* IHU: include/qemu/osdep.h */
++#endif

@@ -27,6 +27,8 @@ Needs about 10 GB free, most of it for the dump (7 GB); QEMU's source and build 
 7. **Your unit**: `./ihu import /path/to/emmc-dump`. The first `./ihu` builds the tool, silently, for a minute or
    two. Then `./ihu doctor` names what is missing.
 8. **Try it**: `./ihu check` (54 PASS; without the libraries of step 6 one point fails), then `./ihu panel`.
+9. **Faster**, if you like: `machine/pgo.sh`, about five minutes in which the emulator must not be used. The start
+   then takes about 33 s instead of 45. Again after each `ninja` that built something.
 
 After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; the tool rebuilds itself.
 
@@ -56,8 +58,8 @@ After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; 
 | What | Result |
 |---|---|
 | `./ihu check`, and with `--smp 4` | 54 PASS each |
-| eight starts with `--smp 4`, two at a time | all reached `WinMain End`, in 51 to 56 s |
-| `./ihu bench` | `WinMain End` after 43 to 48 s (Linux: about 33 s with `pgo.sh`, 40 s without) |
+| eight starts with `--smp 4`, two at a time | all reached `WinMain End`, in 51 to 56 s; four more after `pgo.sh`, one at a time: 39 to 42 s |
+| `./ihu bench` on an M2 Max | `WinMain End` after 32.5 and 34.3 s with `pgo.sh`; 45 to 46 s before that and `qemu-lookup.patch` (Linux: about 33 s with `pgo.sh`, 40 s without, on another PC) |
 | `cargo test --release` in `tool/` and `dim/` | 79 and 9 passed |
 | `./ihu try` with Stopwatch 0.1.7-beta | installed, opened, first frame, picture right |
 | `./ihu run --window` | opens at 384x512 points, 768x1024 pixels on a Retina screen; the picture is right |
@@ -73,7 +75,10 @@ After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; 
 3. **Filtered internet.** `passt` is a Linux program: `--net filtered` answers with an error. A replacement has to
    carry TCP for the gate in `tool/src/gate.rs`. Not designed.
 4. **Not tried**: the panel's Start and file buttons, `ihu-dim window`, USB sticks, `ihu cmd` and `console`, 3D apps.
-5. **Speed.** `machine/pgo.sh` is GCC's; clang's way differs (`llvm-profdata`).
+5. **Speed.** What is left at the top is the search for the next block of translated code (`helper_lookup_tb_ptr`) and
+   reading each finished picture back from Metal (about 7 % of the processor's thread). Tried, no gain: keeping
+   global pages over a change of address space (most flushes are the unit's own `TLBIALLIS`), and QEMU without
+   `-fzero-call-used-regs` once `pgo.sh` has run.
 6. **A package**, as the Linux one: the workflow builds none for a Mac.
 
 A new difference between the systems goes into `tool/src/sys.rs`. `IHU_GUARD=1` and `IHU_EGL=default` run the second

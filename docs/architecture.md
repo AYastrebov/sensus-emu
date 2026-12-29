@@ -62,6 +62,9 @@ then makes the unit touch the page and repeats the call.
 **Speed.** Windows CE switches address spaces very often, which empties QEMU's caches each time.
 `qemu-speed.patch` keeps translated code across those switches (one cache per address space) and halves the flushes;
 `machine/pgo.sh` rebuilds QEMU with profile data of a real start. Together: 58 s to 33 s.
+`qemu-lookup.patch`: the unit also invalidates the whole TLB for single pages, some thousand times a second. A block
+found before such a flush is now checked by its physical address instead of searched for. The debug ports' output goes
+out by the line. Measured on a Mac only, together with one saving that is the Mac's alone: 36 s to 33 s.
 
 ## The tool (`tool/`)
 
