@@ -3,18 +3,40 @@
 It runs on a Mac, drawn by the Mac's GPU through Metal. Run on 2026-12-29 on one: Apple M2 Max, macOS 27.3, Xcode
 27.3's clang 21, Rust 1.99.1. An Intel Mac was not tried (`machine/angle.sh` has its download, unused so far).
 
-## Build
+## Set up
 
-Rust 1.95 or newer (Slint asks for it): `rustup override set 1.99.1` in this folder if the default is older.
+Needs about 10 GB free, most of it for the dump (7 GB); QEMU's source and build take 0.6 GB.
 
-```sh
-brew install ninja meson pkg-config glib pixman libslirp dtc mtools imagemagick
-git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
-machine/setup.sh                      # also fetches ANGLE into angle/ (121 MB download, 26 MB kept)
-ninja -C build qemu-system-arm        # 1.5 min on that Mac
-./ihu import /path/to/emmc-dump
-./ihu check && ./ihu panel
-```
+1. **Apple's compiler**: `xcode-select --install`.
+2. **Homebrew's packages**:
+   `brew install ninja meson pkg-config glib pixman libslirp dtc mtools imagemagick`
+3. **Rust 1.95 or newer** (Slint asks for it): `rustup toolchain install stable`, then `rustc --version` in this
+   folder. If it still names an older one: `rustup override set stable`.
+4. **The source**:
+
+   ```sh
+   git clone https://github.com/AYastrebov/sensus-emu.git && cd sensus-emu
+   git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+   ```
+
+5. **The machine**: `machine/setup.sh && ninja -C build qemu-system-arm`. The script patches QEMU, puts ANGLE into
+   `angle/` (121 MB download, 26 MB kept) and runs configure; the build took 1.5 min on that Mac. Then
+   `build/qemu-system-arm -M help` lists `ihu-h2`.
+6. **The two libraries for apps** into `libs/`, if you have them ([`libs/README.md`](../libs/README.md)). Do it
+   before the first run: they are copied onto the hard disk when it is made (later: `./ihu essential`).
+7. **Your unit**: `./ihu import /path/to/emmc-dump`. The first `./ihu` builds the tool, silently, for a minute or
+   two. Then `./ihu doctor` names what is missing.
+8. **Try it**: `./ihu check` (54 PASS; without the libraries of step 6 one point fails), then `./ihu panel`.
+
+After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; the tool rebuilds itself.
+
+| When this happens | Do this |
+|---|---|
+| `rustc 1.xx is not supported by the following packages` | step 3 |
+| configure: `Could not provide build dependency 'qemu.qmp'`, `SSL module is not available` | your `python3` has no TLS (often one of pyenv's). `setup.sh` takes Homebrew's instead; without one, `brew install python`, or name one: `PYTHON=/path/to/python3 machine/setup.sh` |
+| `ninja: error: loading 'build.ninja'` | configure failed: read what `machine/setup.sh` printed last, and `build/meson-logs/meson-log.txt` |
+| `angle.sh: the download is not the expected file` | an incomplete download or a proxy's page: run `machine/setup.sh` again |
+| `... has files and is no folder of logs of ours` | give the run a folder of its own: `-o out/NAME` |
 
 ## How it differs from Linux
 

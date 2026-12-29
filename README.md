@@ -50,7 +50,7 @@ The package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.3
 was tried on Fedora 45, nowhere else. It needs GTK 3, libepoxy, Mesa, libslirp, PipeWire's library and `mtools`.
 Its unit starts in about 40 s; a build of your own with `machine/pgo.sh` is faster.
 
-**From source**:
+**From source on Linux**:
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
@@ -60,7 +60,24 @@ machine/setup.sh && ninja -C build qemu-system-arm   # once: the machine into QE
 ./ihu panel
 ```
 
-Then:
+**On a Mac** (Apple silicon; from source, there is no package), with [Homebrew](https://brew.sh) and
+[rustup](https://rustup.rs) installed:
+
+```sh
+xcode-select --install               # Apple's compiler, if it is not there yet
+brew install ninja meson pkg-config glib pixman libslirp dtc mtools imagemagick
+rustup toolchain install stable      # Rust 1.95 or newer
+git clone https://github.com/AYastrebov/sensus-emu.git && cd sensus-emu
+git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+machine/setup.sh && ninja -C build qemu-system-arm   # once; also downloads ANGLE (OpenGL ES through Metal)
+./ihu import /path/to/emmc-dump
+./ihu doctor
+./ihu panel
+```
+
+What to do when a step fails, and what does not work on a Mac: [`docs/macos.md`](docs/macos.md).
+
+Then, on both:
 
 ```sh
 ./ihu try path/to/your-app --window  # sideload an app and open it, in one step
