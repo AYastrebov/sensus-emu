@@ -1,0 +1,98 @@
+# Builds the emulator for Linux x86_64: QEMU 11.1.0 with the machine, the tool and the driver display's renderer.
+# A run on a tag v* attaches the package to that tag's release; any other run keeps it as the run's artifact.
+# No firmware is involved: the build needs no dump, and no test here starts a unit.
+name: build
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # for the release of a tag
+    steps:
+      - uses: actions/checkout@v7
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build python3-venv pkg-config flex bison patch \
+            libglib2.0-dev libpixman-1-dev libfdt-dev libepoxy-dev libegl-dev libgles-dev libgbm-dev libgtk-3-dev \
+            libslirp-dev libpipewire-0.3-dev \
+            libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcursor-dev \
+            mtools
+      # the machine takes most of the time; it is built again only when a file in machine/ changed
+      - name: The machine from an earlier run
+        id: machine
+        uses: actions/cache@v6
+        with:
+          path: build/qemu-system-arm
+          key: machine-ubuntu-24.04-qemu-11.1.0-${{ hashFiles('machine/**') }}
+      - name: QEMU 11.1.0 with the machine
+        if: steps.machine.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+          machine/setup.sh
+          ninja -C build qemu-system-arm
+      - name: The machine is in it
+        run: build/qemu-system-arm -M help | grep ihu-h2
+      - name: The tool
+        run: |
+          cd tool
+          cargo test --release
+          cargo build --release
+      - name: The driver display's renderer
+        run: |
+          cd dim
+          cargo test --release
+          cargo build --release
+      - name: Package
+        id: package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) ver=$GITHUB_REF_NAME ;; *) ver=$(git rev-parse --short HEAD) ;; esac
+          name=sensus-emu-$ver-linux-x86_64
+          mkdir -p "dist/$name"
+          # the sources as they are in git, then the three programs: built later, so the launchers take them as current
+          git ls-files -z | grep -zv '^\.github/' | tar --null -T - -cf - | tar -xf - -C "dist/$name"
+          for f in build/qemu-system-arm tool/target/release/ihu dim/target/release/ihu-dim; do
+            install -D -m 755 "$f" "dist/$name/$f"
+            strip "dist/$name/$f"
+          done
+          # the package runs without Rust: the launchers start what is built
+          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu help | head -3 && env PATH=/usr/bin:/bin ./ihu doctor || true)
+          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu help > /dev/null)
+          tar -C dist -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          ls -la "$name.tar.gz"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.tar.gz
+            ${{ steps.package.outputs.name }}.tar.gz.sha256
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          cat > notes.md <<'N'
+          The emulator built for Linux x86_64 (on Ubuntu 24.04; needs glibc 2.39 or newer).
+
+          Unpack it, then `./ihu import /path/to/your-emmc-dump`, `./ihu doctor`, `./ihu panel`. No firmware is
+          included: you bring the dump of your own head unit. `README.md` in the package has the rest.
+
+          It needs at run time: GTK 3, libepoxy with EGL, Mesa, libslirp, PipeWire's library, fontconfig, and
+          `mtools`. Rust and a C compiler are only needed to change it. This build is without the profile-guided
+          step (`machine/pgo.sh`), so the unit starts somewhat slower than a build of your own with it.
+
+          Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the three patches in
+          `machine/` (GPL-2.0-or-later).
+          N
+          sed -i 's/^          //' notes.md
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          gh release upload "$GITHUB_REF_NAME" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber

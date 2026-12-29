@@ -14,6 +14,12 @@ Everything it shows is **PC** evidence: what the unit's software does on this ma
 > unit's network closed unless you mean to let that copy reach its maker's servers (`docs/guide.md`, "Network").
 > Not affiliated with Volvo Cars. GPL-2.0-or-later; see `CREDITS.md`.
 
+## A built package
+
+Each release has a package for Linux x86_64 with the three programs built (`.github/workflows/build.yml` makes it):
+unpack it and go on at `./ihu import` below. It needs no Rust and no compiler; it does need GTK 3, libepoxy, Mesa,
+libslirp, PipeWire's library and `mtools`. Built on Ubuntu 24.04, not tried on other systems.
+
 ## In six commands
 
 ```sh

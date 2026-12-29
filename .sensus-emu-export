@@ -28,6 +28,7 @@ docs/development.md
 docs/guide.md
 docs/macos.md
 docs/status.md
+.github/workflows/build.yml
 .gitignore
 ihu
 ihu-dim

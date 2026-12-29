@@ -3,7 +3,15 @@
 # ./ihu-dim window            the display in a window, its needle on the running unit's speed (./ihu speed 80)
 # ./ihu-dim render OUT.png --speed 80
 d=$(cd "$(dirname "$0")" && pwd)
-(cd "$d/dim" && cargo build --release -q) || exit 1
+b=$d/dim/target/release/ihu-dim
+if [ ! -x "$b" ] || [ -n "$(find "$d/dim/src" "$d/dim/Cargo.toml" -newer "$b" -print -quit)" ]; then
+  # a release package has the program built: without Rust it is used as it is
+  if command -v cargo > /dev/null 2>&1; then
+    (cd "$d/dim" && cargo build --release -q) || exit 1
+  elif [ ! -x "$b" ]; then
+    echo "ihu-dim: not built yet, and there is no cargo to build it: install Rust, or take a release package" >&2; exit 1
+  fi
+fi
 IHU_ROOT=$d; export IHU_ROOT
 [ -f "$d/ihu.env" ] && { set -a; . "$d/ihu.env"; set +a; }
 exec "$d/dim/target/release/ihu-dim" "$@"

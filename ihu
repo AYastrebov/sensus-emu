@@ -3,7 +3,12 @@
 # ./ihu help
 D=$(cd "$(dirname "$0")" && pwd); B=$D/tool/target/release/ihu
 if [ ! -x "$B" ] || [ -n "$(find "$D/tool/src" "$D/tool/ui" "$D/tool/Cargo.toml" "$D/tool/build.rs" -newer "$B" -print -quit)" ]; then
-  cargo build --release --quiet --manifest-path "$D/tool/Cargo.toml" >&2 || exit 2
+  # a release package has the program built: without Rust it is used as it is
+  if command -v cargo > /dev/null 2>&1; then
+    cargo build --release --quiet --manifest-path "$D/tool/Cargo.toml" >&2 || exit 2
+  elif [ ! -x "$B" ]; then
+    echo "ihu: not built yet, and there is no cargo to build it: install Rust, or take a release package" >&2; exit 2
+  fi
 fi
 # this folder is the one the program works on, also when it was built in another (a copy, a moved folder)
 IHU_ROOT=$D; export IHU_ROOT
