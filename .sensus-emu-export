@@ -26,6 +26,10 @@ dim/src/widgets.rs
 docs/architecture.md
 docs/development.md
 docs/guide.md
+docs/img/apps.png
+docs/img/driver-display.png
+docs/img/panel-compact.png
+docs/img/panel.png
 docs/macos.md
 docs/status.md
 .github/workflows/build.yml

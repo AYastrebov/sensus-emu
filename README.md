@@ -1,37 +1,75 @@
-# ihu-h2: the Sensus head unit on a PC
+# sensus-emu: the Sensus head unit on a PC
 
 An emulator for the centre display of Volvo's SPA/CMA cars (the "IHU 3.2": Renesas R-Car H2, Windows CE 7, Qt 5.1,
-768x1024). It starts the unit's **own, unchanged software** from a dump of a unit's eMMC, in QEMU, with stand-ins of
-ours for the hardware around the processor and for the car around the unit. The home screen comes up in about 33 s,
-takes touches, and runs sideloaded apps.
+768x1024). It starts the unit's **own, unchanged software** from a dump of a unit's eMMC, in QEMU (machine
+`ihu-h2`), with stand-ins of ours for the hardware around the processor and for the car around the unit. The home
+screen comes up in about 33 s, takes touches, and runs sideloaded apps.
+
+![The panel: the unit's screen, the driver display and the settings](docs/img/panel.png)
 
 It is made for two things: **testing apps** without a car, and **exploring what the unit does**.
-
-Everything it shows is **PC** evidence: what the unit's software does on this machine, not what a car does.
 
 > **No firmware is included, and none may be added.** You bring the eMMC dump of a unit you own; it is only read.
 > A dump is a copy of a real car's unit: keep it, `units/`, `out/` and your disk files to yourself, and keep the
 > unit's network closed unless you mean to let that copy reach its maker's servers (`docs/guide.md`, "Network").
-> Not affiliated with Volvo Cars. GPL-2.0-or-later; see `CREDITS.md`.
+> Not affiliated with Volvo Cars. GPL-2.0-or-later; see `CREDITS.md`. The pictures here show the unit's and the
+> display's own software running in the emulator; that software is its makers'.
 
-## A built package
+## What you can do with it
 
-Each release has a package for Linux x86_64 with the three programs built (`.github/workflows/build.yml` makes it):
-unpack it and go on at `./ihu import` below. It needs no Rust and no compiler; it does need GTK 3, libepoxy, Mesa,
-libslirp, PipeWire's library and `mtools`. Built on Ubuntu 24.04, not tried on other systems.
+- **Sideload an app and see it run**: `./ihu try APPFOLDER` installs it, opens it and prints its log lines. Or
+  install a VBF from an emulated USB stick, through the unit's own updater.
+- **Drive**: a speed and a route, so the unit restricts for driving and the position moves; night, car mode, doors,
+  tyres, range and any other message of the vehicle processor.
+- **See the driver display**: what the unit sends it (texts, pictures, the 640x480 map output), drawn in the
+  display's own look from a display's update files, with the steering-wheel keys.
+- **Hear it**: the music output, granted by the unit's sound arbiter as on a car.
+- **Let an app reach the internet, and nothing else**: a filtered network where only the names you list resolve.
+- **Look inside**: a console in the running unit, the boot log, screenshots, logs of every stand-in.
+- **Hand it to a coding agent**: an MCP server with two tools (`./ihu mcp`).
 
-## In six commands
+| Sideloaded apps | The compact view | The driver display's app menu |
+|---|---|---|
+| ![Two sideloaded apps in the unit](docs/img/apps.png) | ![The compact view](docs/img/panel-compact.png) | ![The driver display with its menu open](docs/img/driver-display.png) |
+
+Everything it shows is **PC** evidence: what the unit's software does on this machine, not what a car does. An app
+that runs here can still fail in a car: [`docs/status.md`](docs/status.md) says what differs.
+
+## Start
+
+**From a release** (Linux x86_64, the three programs built; needs no Rust and no compiler):
+
+```sh
+tar xzf sensus-emu-*-linux-x86_64.tar.gz && cd sensus-emu-*
+./ihu import /path/to/emmc-dump      # once: a unit from your own eMMC dump; the dump is only read
+./ihu doctor                         # is everything there and fitting together
+./ihu panel                          # the window: Start, the unit's screen, the driver display, settings, tools
+```
+
+The package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.39 or newer); one built that way
+was tried on Fedora 45, nowhere else. It needs GTK 3, libepoxy, Mesa, libslirp, PipeWire's library and `mtools`.
+Its unit starts in about 40 s; a build of your own with `machine/pgo.sh` is faster.
+
+**From source**:
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
 machine/setup.sh && ninja -C build qemu-system-arm   # once: the machine into QEMU 11.1.0, about 5 min (docs/development.md)
-./ihu import /path/to/emmc-dump                      # once: a unit from your own eMMC dump; the dump is only read
-./ihu doctor                                         # is everything there and fitting together
-./ihu panel                                          # the window: Start, the unit's screen, the driver display, settings, tools
-./ihu try path/to/your-app --window                  # sideload an app and open it, in one step
+./ihu import /path/to/emmc-dump
+./ihu doctor
+./ihu panel
 ```
 
-`./ihu help` lists every command; `./ihu check` (54 PASS lines, 2 min) says whether a change broke the start.
+Then:
+
+```sh
+./ihu try path/to/your-app --window  # sideload an app and open it, in one step
+./ihu-dim import /path/to/*.vbf      # once, if you have a driver display's update files: its own look
+./ihu help                           # every command
+./ihu check                          # 54 PASS lines, 2 min: did a change break the start
+```
+
+Apps need two libraries that are not included: [`libs/README.md`](libs/README.md).
 
 ## What is in it
 
@@ -68,4 +106,8 @@ ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https:
 ## State
 
 One board (IHU 3.2), one dump, one author's PC. It was never started from another unit's dump, and nothing here was
-compared with a car. `docs/status.md` says what was tried.
+compared with a car. Not modelled: Bluetooth, the tuner, cameras, phones on USB (so no CarPlay or Android Auto by
+cable); the navigation's own map is not drawn. `docs/status.md` says what was tried.
+
+If you have an IHU 3.2 dump and try it, an issue with what happened is the most useful thing you can send: a second
+dump is the test it needs most. Never attach a dump, a log of your unit or anything from `units/` to an issue.

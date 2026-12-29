@@ -88,7 +88,7 @@ jobs:
 
           It needs at run time: GTK 3, libepoxy with EGL, Mesa, libslirp, PipeWire's library, fontconfig, and
           `mtools`. Rust and a C compiler are only needed to change it. This build is without the profile-guided
-          step (`machine/pgo.sh`), so the unit starts somewhat slower than a build of your own with it.
+          step (`machine/pgo.sh`), so the unit starts in about 40 s instead of 33.
 
           Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the three patches in
           `machine/` (GPL-2.0-or-later).

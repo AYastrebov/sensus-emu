@@ -39,8 +39,13 @@ Darwin)
   # not run (docs/macos.md): Cocoa for the window, the system's clang, no profile flags
   WINDOW=--enable-cocoa; SPEED="-O3"; MORE="" ;;
 *)
-  WINDOW=--enable-gtk; SPEED="-O3 -fno-semantic-interposition -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"; MORE="--disable-pie" ;;
+  WINDOW=--enable-gtk; SPEED="-O3 -fno-semantic-interposition -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"; MORE="--disable-pie"
+  # a compiler that makes position-independent programs by itself (Debian's, Ubuntu's) cannot link QEMU without
+  # them when the whole program is optimised: there the program stays position-independent, a little slower
+  if ${CC:-cc} -v 2>&1 | grep -q -- --enable-default-pie; then MORE=""; fi ;;
 esac
+# no bzip2: nothing here reads such disk images, and its library has another name on Debian than elsewhere, so a
+# program built there would not start on Fedora
 "$S/configure" --target-list=arm-softmmu --disable-docs --disable-werror --disable-guest-agent --disable-tools \
-  --disable-user $WINDOW --disable-sdl --disable-vnc --enable-slirp --enable-lto $MORE --disable-plugins \
+  --disable-user $WINDOW --disable-sdl --disable-vnc --disable-bzip2 --enable-slirp --enable-lto $MORE --disable-plugins \
   --extra-cflags="$SPEED" 2>&1 | tail -25
