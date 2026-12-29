@@ -72,6 +72,7 @@ git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
 machine/setup.sh && ninja -C build qemu-system-arm   # once; also downloads ANGLE (OpenGL ES through Metal)
 ./ihu import /path/to/emmc-dump
 ./ihu doctor
+machine/pgo.sh                       # optional, 5 min: the start takes 33 s instead of about 45
 ./ihu panel
 ```
 

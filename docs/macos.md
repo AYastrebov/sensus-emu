@@ -1,6 +1,6 @@
 # macOS
 
-It runs on a Mac, drawn by the Mac's GPU through Metal. Run on 2026-12-29 on one: Apple M2 Max, macOS 27.3, Xcode
+It runs on a Mac, drawn by the Mac's GPU through Metal. Run on 2026-12-29 and 30 on one: Apple M2 Max, macOS 27.3, Xcode
 27.3's clang 21, Rust 1.99.1. An Intel Mac was not tried (`machine/angle.sh` has its download, unused so far).
 
 ## Set up
@@ -30,13 +30,16 @@ Needs about 10 GB free, most of it for the dump (7 GB); QEMU's source and build 
 9. **Faster**, if you like: `machine/pgo.sh`, about five minutes in which the emulator must not be used. The start
    then takes about 33 s instead of 45. Again after each `ninja` that built something.
 
-After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; the tool rebuilds itself.
+After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again, and `machine/pgo.sh` if you use it; the
+tool rebuilds itself.
 
 | When this happens | Do this |
 |---|---|
 | `rustc 1.xx is not supported by the following packages` | step 3 |
 | configure: `Could not provide build dependency 'qemu.qmp'`, `SSL module is not available` | your `python3` has no TLS (often one of pyenv's). `setup.sh` takes Homebrew's instead; without one, `brew install python`, or name one: `PYTHON=/path/to/python3 machine/setup.sh` |
 | `ninja: error: loading 'build.ninja'` | configure failed: read what `machine/setup.sh` printed last, and `build/meson-logs/meson-log.txt` |
+| `... does not fit ... nothing of it was applied` | `qemu-src` is not QEMU 11.1.0, was changed, or holds half of a patch from an older `setup.sh`. If nothing in it is yours: delete `qemu-src`, clone it again (step 4), then step 5 |
+| `pgo.sh did not get to its end` | a training start failed: its logs are in `out/pgo1` and `out/pgo`. The script has built the emulator again as it was before; a last line that says `that failed too` means it has not: do step 5 again |
 | `angle.sh: the download is not the expected file` | an incomplete download or a proxy's page: run `machine/setup.sh` again |
 | `... has files and is no folder of logs of ours` | give the run a folder of its own: `-o out/NAME` |
 
@@ -50,10 +53,15 @@ After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again; 
 | Four processors | the start took far longer than with one, and about every second one hung for ever after `NEventWatcher ... Suspend for Snapshot`. Most time went to threads that macOS puts to sleep at once on a taken lock, and the wait before a sleep in `WFE` was counted in `cpu_relax()`, which is far shorter on ARM than on x86. Both now wait a moment first. That the hang is the unit's own programs missing each other when it is too slow is read from the order in the logs, not proven | `machine/qemu-mac-lock.patch`, `qemu-wfe-order.patch` |
 | An event between processors | a missing memory barrier in our `WFE`/`SEV` change could lose one on any ARM host; x86 orders it by itself. Found by reading, it was not the cause of the hang | `machine/qemu-wfe-order.patch` (applied on Linux too) |
 | The network's local sockets | hold 4 KB, and a full one is an error at once (`ENOBUFS`) where Linux waits: we wait ourselves, and make our own socket larger | `sys::send_frame`, `sys::roomy` |
+| Running translated code | macOS lets a thread either write such memory or run it, and QEMU switched before every block. Now only when it is needed | `machine/qemu-lookup.patch` (the rest of it is for Linux too) |
+| The profile-guided build | clang's: Xcode's `llvm-profdata` puts the counts of two starts together | `machine/pgo.sh` |
 | Python for QEMU's configure | needs TLS; `setup.sh` looks for another one when `python3` has none (pyenv) | `machine/setup.sh` |
 | Ending with the tool, finding a running unit | a guard shell, `ps` | `tool/src/sys.rs` |
 
 ## What was run
+
+The first three rows, and `tool/`'s tests, again on 2026-12-30 with the faster build. The others were run the day before,
+on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
 
 | What | Result |
 |---|---|

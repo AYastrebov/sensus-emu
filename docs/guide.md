@@ -173,7 +173,7 @@ in `ihu.toml`):
 | Mode | The unit reaches |
 |---|---|
 | `vcm` (default) | the modem and display stand-ins only. Nothing leaves the PC |
-| `filtered` | also, by TCP, the names in `allow` (and names below them), through `passt`. Every other name is refused and logged in `vcm.txt`; the home network and this PC are never reachable |
+| `filtered` | also, by TCP, the names in `allow` (and names below them), through `passt` (Linux only). Every other name is refused and logged in `vcm.txt`; the home network and this PC are never reachable |
 | `open` | the internet |
 | `closed`, `none` | QEMU's own closed network; no cable |
 
@@ -189,7 +189,7 @@ Volvo's servers as a second copy of that car. `filtered` is the mode for testing
 ## Sound
 
 ```sh
-./ihu run 300 --sound on       # what the unit plays, on this PC (PipeWire)
+./ihu run 300 --sound on       # what the unit plays, on this PC (PipeWire; CoreAudio on a Mac)
 ./ihu run 300 --sound f.wav    # into a file
 ./ihu tone                     # a test program plays 2 s in the unit; what came out is compared: 4 PASS lines
 ```
