@@ -23,24 +23,30 @@ K
 sed -n '/^config IHU_H2$/,$p' "$S/hw/arm/Kconfig" | grep -q USB_EHCI_SYSBUS || {
   awk '/^config IHU_H2$/ { ours = 1 } { print } ours && /^    select UNIMP$/ { print "    select USB_EHCI_SYSBUS"; print "    select USB_OHCI_SYSBUS" }' "$S/hw/arm/Kconfig" > "$S/hw/arm/Kconfig.new" && mv "$S/hw/arm/Kconfig.new" "$S/hw/arm/Kconfig"
 }
+# change MARKER FILE PATCH: a patch goes in whole or not at all; FILE holding MARKER says that it is in
+change() {
+  grep -q "$1" "$S/$2" && return 0
+  patch -d "$S" -p1 -N --dry-run < "$M/$3" > /dev/null || { echo "$3 does not fit $S (QEMU 11.1.0 without other changes?); nothing of it was applied"; exit 1; }
+  patch -d "$S" -p1 -N < "$M/$3"
+}
 # one change to QEMU itself: an event sent to a sleeping processor could be lost, and one sent to a running one
 # stopped it (docs/development.md)
-grep -q "IHU:" "$S/target/arm/tcg/op_helper.c" || patch -d "$S" -p1 < "$M/qemu-sev.patch"
+change "IHU:" target/arm/tcg/op_helper.c qemu-sev.patch
 # and what that one missed on a processor that orders its memory more loosely than x86 (a file of its own, so that a
 # tree set up before gets it too)
-grep -q "IHU, order:" "$S/target/arm/tcg/op_helper.c" || patch -d "$S" -p1 < "$M/qemu-wfe-order.patch"
+change "IHU, order:" target/arm/tcg/op_helper.c qemu-wfe-order.patch
 # a second one: the emulated USB stick takes a moment after a port reset, as a real one (docs/development.md)
-grep -q "IHU:" "$S/hw/usb/dev-storage.c" || patch -d "$S" -p1 < "$M/qemu-usb-settle.patch"
+change "IHU:" hw/usb/dev-storage.c qemu-usb-settle.patch
 # a third: speed (docs/architecture.md, "Speed"): a larger cache of translated code that a TLB flush does not empty, and a TLB
 # flush for all processors that does not stop them all
-grep -q "IHU:" "$S/accel/tcg/cputlb.c" || patch -d "$S" -p1 < "$M/qemu-speed.patch"
+change "IHU:" accel/tcg/cputlb.c qemu-speed.patch
 # a fourth, in code that only a Mac builds: macOS does not slow the unit down when its window is not in front
-grep -q "IHU:" "$S/ui/cocoa.m" || patch -d "$S" -p1 < "$M/qemu-cocoa-nap.patch"
+change "IHU:" ui/cocoa.m qemu-cocoa-nap.patch
 # a fifth, also for a Mac only: a taken lock is tried for a moment before macOS puts the thread to sleep
-grep -q "IHU:" "$S/util/qemu-thread-posix.c" || patch -d "$S" -p1 < "$M/qemu-mac-lock.patch"
+change "IHU:" util/qemu-thread-posix.c qemu-mac-lock.patch
 # and one more for speed: after a flush, the block found before is checked instead of searched for; on a Mac, the switch between
 # writing and running translated code is made only when needed
-grep -q "IHU, again:" "$S/accel/tcg/cpu-exec.c" || patch -d "$S" -p1 < "$M/qemu-lookup.patch"
+change "IHU, again:" accel/tcg/tb-maint.c qemu-lookup.patch
 mkdir -p "$D/build" && cd "$D/build"
 # built for speed: whole-program optimisation, no position-independent code, no plugins (a sixth off the start).
 # The last three flags only matter to machine/pgo.sh, which makes it faster again; they are GCC's.

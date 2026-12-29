@@ -9,6 +9,17 @@ cd "$B"
 if [ "$(uname)" = Darwin ]; then
   # clang: each run leaves a file of counts, llvm-profdata (Xcode's) makes one of them, and the build reads that
   P=$B/pgo-runs; rm -rf "$P"; mkdir "$P"
+  ls -d "$D"/units/*/ > /dev/null 2>&1 || { echo "no unit yet: ./ihu import DUMP first (nothing was changed)"; exit 1; }
+  # whatever goes wrong from here: not the slow measuring build is left, but one with the last lesson, or with none
+  back() {
+    trap - EXIT; unset LLVM_PROFILE_FILE; cd "$B"
+    if [ -f default.profdata ]; then to=use; else to=off; fi
+    echo "pgo.sh did not get to its end: building again as before (b_pgo=$to)"
+    ./pyvenv/bin/meson configure -Db_pgo=$to && ninja qemu-system-arm ||
+      echo "that failed too: build/ holds a slow build; run machine/setup.sh && ninja -C build qemu-system-arm"
+    exit 1
+  }
+  trap back EXIT
   ./pyvenv/bin/meson configure -Db_pgo=generate
   ninja qemu-system-arm
   cd "$D"
@@ -19,11 +30,13 @@ if [ "$(uname)" = Darwin ]; then
   unset LLVM_PROFILE_FILE
   cd "$B"
   n=$(ls "$P" | wc -l)
-  [ "$n" -ge 2 ] || { echo "a start left no counts (see out/pgo1, out/pgo); the build measures and is slow: run this again"; exit 1; }
-  xcrun llvm-profdata merge -o default.profdata "$P"/*.profraw
+  [ "$n" -ge 2 ] || { echo "a start left no counts (see out/pgo1, out/pgo)"; exit 1; }
+  xcrun llvm-profdata merge -o new.profdata "$P"/*.profraw
+  mv new.profdata default.profdata
   rm -rf "$P"
   ./pyvenv/bin/meson configure -Db_pgo=use
   ninja qemu-system-arm
+  trap - EXIT
   echo "done: ./ihu bench shows the gain"
   exit 0
 fi
