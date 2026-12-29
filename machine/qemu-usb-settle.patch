@@ -1,0 +1,47 @@
+diff --git a/hw/usb/dev-storage.c b/hw/usb/dev-storage.c
+index 040cf15..a72108e 100644
+--- a/hw/usb/dev-storage.c
++++ b/hw/usb/dev-storage.c
+@@ -22,6 +22,7 @@
+ #include "qemu/cutils.h"
+ #include "qom/object.h"
+ #include "trace.h"
++#include "qemu/timer.h"
+ 
+ /* USB requests.  */
+ #define MassStorageReset  0xff
+@@ -321,10 +322,23 @@ void usb_msd_request_cancelled(SCSIRequest *req)
+     }
+ }
+ 
++/*
++ * IHU: a real stick needs a moment after a reset of its port before it
++ * answers; this one answered at once, and the head unit's software, which
++ * resets the port of a stick it has just mounted, then met the stick again
++ * before it had let go of it. IHU_USB_SETTLE=ms: for so long after a reset
++ * the stick answers no control request (NAK). Unset: as QEMU is.
++ */
++static int64_t ihu_settled_at;
++
+ void usb_msd_handle_reset(USBDevice *dev)
+ {
+     MSDState *s = (MSDState *)dev;
++    const char *settle = getenv("IHU_USB_SETTLE");
+ 
++    if (settle) {
++        ihu_settled_at = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + atoi(settle);
++    }
+     trace_usb_msd_reset();
+     if (s->req) {
+         scsi_req_cancel(s->req);
+@@ -348,6 +362,10 @@ static void usb_msd_handle_control(USBDevice *dev, USBPacket *p,
+     SCSIDevice *scsi_dev;
+     int ret, maxlun;
+ 
++    if (qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) < ihu_settled_at) {
++        p->status = USB_RET_NAK;        /* IHU: see usb_msd_handle_reset */
++        return;
++    }
+     ret = usb_desc_handle_control(dev, p, request, value, index, length, data);
+     if (ret >= 0) {
+         return;

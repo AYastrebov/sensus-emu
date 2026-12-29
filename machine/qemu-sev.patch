@@ -1,0 +1,101 @@
+diff --git a/target/arm/tcg/op_helper.c b/target/arm/tcg/op_helper.c
+index c4433be..2e6061f 100644
+--- a/target/arm/tcg/op_helper.c
++++ b/target/arm/tcg/op_helper.c
+@@ -475,11 +475,40 @@ void HELPER(wfit)(CPUARMState *env, uint32_t rd)
+ void HELPER(sev)(CPUARMState *env)
+ {
+     CPUState *cs = env_cpu(env);
++    CPUState *self = cs;
++    bool sleeper = false;
++
++    /*
++     * IHU: QEMU set the registers and kicked every other processor out of
++     * its code, without the big lock. Two faults for a guest that takes its
++     * locks with WFE and SEV, as Windows CE does 120000 times a second:
++     *
++     * - A processor going to sleep tests for work and then waits, both
++     *   under the big lock; an event sent between the two without it was
++     *   lost, and that processor slept although its event register was set.
++     * - A processor that runs code needs no kick: it reads its register at
++     *   its next WFE. The kicks cost each of them a round through the big
++     *   lock, and four processors were slower than one.
++     *
++     * So: the registers first; then, only if a processor is halted, the
++     * kick under the lock. One that halts after we looked reads its
++     * register (under the lock) after it was set here.
++     */
+     CPU_FOREACH(cs) {
+-        ARMCPU *target_cpu = ARM_CPU(cs);
+-        target_cpu->env.event_register = true;
+-        if (!qemu_cpu_is_self(cs)) {
+-            qemu_cpu_kick(cs);
++        qatomic_set(&ARM_CPU(cs)->env.event_register, true);
++    }
++    smp_mb();
++    CPU_FOREACH(cs) {
++        if (cs != self && qatomic_read(&cs->halted)) {
++            sleeper = true;
++        }
++    }
++    if (sleeper) {
++        BQL_LOCK_GUARD();
++        CPU_FOREACH(cs) {
++            if (cs != self && qatomic_read(&cs->halted)) {
++                qemu_cpu_kick(cs);
++            }
+         }
+     }
+ }
+@@ -626,6 +655,20 @@ void HELPER(wfe)(CPUARMState *env, uint32_t insn_len)
+         return;
+     }
+ 
++    /*
++     * IHU: the event of a lock that is given back comes within a moment.
++     * Wait that moment here: going to sleep and being woken costs both
++     * processors far more. Not with one processor: nobody can send it.
++     */
++    for (int i = 0; i < 300 && CPU_NEXT(first_cpu); i++) {
++        if (qatomic_read(&env->event_register)) {
++            if (qatomic_xchg(&env->event_register, false)) {
++                return;
++            }
++        }
++        cpu_relax();
++    }
++
+     /* For A-profile we also can be woken by the event stream */
+     if (cpu->wfxt_timer) {
+         int64_t next_event = gt_calc_next_event_stream(env);
+@@ -796,9 +839,12 @@ void HELPER(cpsr_write_eret)(CPUARMState *env, uint32_t val)
+ {
+     uint32_t mask;
+ 
+-    bql_lock();
+-    arm_call_pre_el_change_hook(env_archcpu(env));
+-    bql_unlock();
++    /* IHU: the lock only if there is a hook (the PMU's), here and below */
++    if (!QLIST_EMPTY(&env_archcpu(env)->pre_el_change_hooks)) {
++        bql_lock();
++        arm_call_pre_el_change_hook(env_archcpu(env));
++        bql_unlock();
++    }
+ 
+     mask = aarch32_cpsr_valid_mask(env->features, &env_archcpu(env)->isar);
+     cpsr_write(env, val, mask, CPSRWriteExceptionReturn);
+@@ -811,9 +857,11 @@ void HELPER(cpsr_write_eret)(CPUARMState *env, uint32_t val)
+     env->regs[15] &= (env->thumb ? ~1 : ~3);
+     arm_rebuild_hflags(env);
+ 
+-    bql_lock();
+-    arm_call_el_change_hook(env_archcpu(env));
+-    bql_unlock();
++    if (!QLIST_EMPTY(&env_archcpu(env)->el_change_hooks)) {
++        bql_lock();
++        arm_call_el_change_hook(env_archcpu(env));
++        bql_unlock();
++    }
+ }
+ 
+ /* Access to user mode registers from privileged modes.  */

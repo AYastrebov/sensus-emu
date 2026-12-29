@@ -1,0 +1,1122 @@
+// The panel of `ihu`: the emulated unit's settings, its state, its screen, and the tools.
+import { Button, CheckBox, ComboBox, Slider, LineEdit, ScrollView, SpinBox, Switch, TextEdit } from "std-widgets.slint";
+
+global Look {
+    out property <color> accent: #ff7800;
+    out property <color> accent-hover: #ed5b00;
+    out property <color> warn: #ffbe6f;
+    out property <color> bad: #ff7b6b;
+    out property <color> good: #8ff0a4;
+    out property <color> text: #f4f4f4;
+    out property <color> dim: #b3b1ad;
+    out property <color> faint: #77767b;
+    out property <color> card: #262626;
+    out property <color> raised: #353535;
+    out property <color> line: #3a3a3a;
+    out property <color> ground: #1a1a1a;
+}
+
+// a setting: its name and what it does at the left, its control at the right
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    spacing: 16px;
+    alignment: stretch;
+    min-height: 34px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.label; color: root.enabled ? Look.text : Look.faint; font-size: 13px; }
+        if root.hint != "": Text { text: root.hint; color: root.enabled ? Look.dim : Look.faint; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout { alignment: center; horizontal-stretch: 0; @children }
+}
+
+// settings that belong together
+component Section inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <color> note-color: Look.dim;
+    background: Look.card;
+    border-radius: 10px;
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: root.title; color: Look.accent; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; }
+            Text { text: root.note; color: root.note-color; font-size: 12px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        }
+        @children
+    }
+}
+
+component Big inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary: true;
+    callback clicked;
+    height: 40px;
+    min-width: 112px;
+    border-radius: 8px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: !root.primary ? (t.has-hover ? #4a4a4a : Look.raised) : t.has-hover && root.enabled ? Look.accent-hover : Look.accent;
+    animate background { duration: 120ms; }
+    Text { text: root.text; color: root.primary ? #1d1d1d : Look.text; font-size: 14px; font-weight: 700; }
+    t := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> strong;
+    in property <bool> on;                      // one of several that is chosen
+    in property <bool> tall;                    // beside a text field: its height and corners
+    callback clicked;
+    height: root.tall ? 32px : 28px;
+    min-width: t.preferred-width + 22px;
+    border-radius: root.tall ? 6px : 14px;
+    opacity: root.enabled ? 1 : 0.4;
+    border-width: root.on ? 1px : 0px;
+    border-color: Look.accent;
+    background: root.strong ? (a.has-hover && root.enabled ? Look.accent-hover : Look.accent) : root.on ? #ff780028 : a.has-hover && root.enabled ? #4a4a4a : Look.raised;
+    animate background { duration: 120ms; }
+    t := Text { text: root.text; color: root.strong ? #1d1d1d : Look.text; font-size: 12px; font-weight: root.strong ? 700 : 400; }
+    a := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// a word of state in the top bar
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Look.dim;
+    height: 22px;
+    width: t.preferred-width + 16px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.45);
+    t := Text { text: root.text; color: root.tint; font-size: 11px; }
+}
+
+// a key of the steering wheel
+component Key inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> strong;
+    callback clicked;
+    width: root.strong ? 52px : 36px;
+    height: 32px;
+    border-radius: 8px;
+    opacity: root.enabled ? 1 : 0.35;
+    background: a.pressed ? Look.accent-hover : root.strong ? Look.accent : a.has-hover && root.enabled ? #4a4a4a : Look.raised;
+    Text { text: root.text; color: root.strong ? #1d1d1d : Look.text; font-size: 15px; font-weight: 700; }
+    a := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component TabKey inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> mark;                    // something there wants a look
+    callback clicked;
+    height: 36px;
+    min-width: t.preferred-width + 28px;
+    border-radius: 8px;
+    background: root.on ? Look.card : a.has-hover ? #222222 : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        t := Text { text: root.text; color: root.on ? Look.text : Look.dim; font-size: 13px; font-weight: root.on ? 700 : 400; vertical-alignment: center; }
+        if root.mark: VerticalLayout { alignment: center; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Look.accent; } }
+    }
+    Rectangle { y: parent.height - 3px; x: 14px; width: parent.width - 28px; height: 3px; border-radius: 1.5px; background: root.on ? Look.accent : transparent; }
+    a := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Page inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        padding-top: 2px;
+        padding-right: 14px;
+        @children
+    }
+}
+
+export struct DimRow { id: int, text: string, selectable: bool, picture: image, has-picture: bool }
+export struct DimApp { app: int, id: int, title: string, rows: [DimRow] }
+
+export component Panel inherits Window {
+    title: "Sensus head unit: emulator";
+    background: Look.ground;
+    preferred-width: 1240px;
+    preferred-height: 820px;
+    min-width: root.compact ? 416px : 1208px;
+    min-height: root.compact ? 700px : 730px;
+
+    // the settings (ihu.toml)
+    in-out property <int> processors-index;      // 0: one, 1: four
+    in-out property <bool> window;
+    in-out property <bool> sound;               // what the unit plays is heard on this PC
+    in-out property <string> sound-file;        // or written to this .wav file
+    in-out property <int> network-index;         // 0 vcm, 1 closed, 2 open, 3 none, 4 filtered, 5 another (kept as it is)
+    in-out property <string> allow;             // for filtered: the names apps may reach
+    in-out property <string> car-raw: "AD96 00";
+    callback dim-window(bool);                  // the driver display's own look in a window; with the map view or not
+    in-out property <bool> dim-window-map;
+    in property <string> network-other;
+    in-out property <string> latitude;
+    in-out property <string> longitude;
+    in-out property <int> clock-after;
+    in-out property <bool> graphics;
+    in-out property <bool> hard-disk;
+    in-out property <bool> keep-on;
+    in-out property <string> keep;
+    in-out property <int> log-devices;
+    in-out property <bool> log-vehicle;
+    in-out property <bool> log-ethernet;
+    in-out property <bool> log-disk;
+    in-out property <int> minutes;
+    in-out property <bool> open-agreed;
+
+    // the state
+    in property <bool> running;
+    in property <bool> busy;                    // a tool of ours is running
+    in property <string> status: "Stopped";
+    in property <string> detail;
+    in property <int> health;                   // 0 nothing to say, 1 good, 2 bad
+    in property <string> problem;               // a setting that cannot be used, or what went wrong
+    in property <string> output;
+    in property <image> screen;
+    in property <bool> has-screen;
+    in property <image> dim;                    // the second output: the driver display's picture
+    in property <bool> has-dim;
+    in-out property <string> package;
+    in property <[string]> units;               // the imported dumps
+    in-out property <int> unit-index;
+    in-out property <string> dump;              // a dump to import
+    in-out property <string> dump-name: "unit";
+    in property <string> apps;                  // what is on the hard disk, or why nothing is listed
+    in property <[string]> app-list;            // the apps there, one a line: id and name
+    callback browse(string);                    // a file or folder chooser for the field of that name
+    in-out property <string> remove-which;
+    in-out property <string> route;             // a file with the way the car drives
+    in-out property <float> speed;              // km/h, live; a number with a fraction because the slider's is one
+    in-out property <string> disk;              // another hard disk file than hdd.img
+    in-out property <bool> disk-is-dump;
+    in-out property <string> command: "dir \\HDD3\\Qt";
+
+    callback changed();
+    callback start-unit();
+    callback stop-unit();
+    callback tool(string);                      // doctor, check, wifi, bench
+    callback put();
+    callback try-app();
+    callback remove-app();
+    callback import-dump();
+    callback new-disk();
+    callback speed-changed(int);
+    // what the car tells the running unit (ihu car ...): the words of that command
+    callback car(string);
+    in-out property <bool> car-night;
+    in-out property <float> car-dim: 15;
+    in-out property <int> car-mode: 4;
+    in-out property <bool> car-doors;
+    in-out property <string> car-tyres: "240";
+    in-out property <string> car-range: "520";
+    callback run-command();
+    callback touch(int, int, int, int);         // from x y to x y, on the unit's 768 x 1024
+    callback save-pictures();
+    in property <string> shot-note;             // where the last screenshot went
+    callback usb(string);                       // in, out, save
+    in-out property <string> usb-what;          // a folder to make a stick of, or an image file
+    in-out property <bool> usb-in;              // a stick is in the unit
+    in-out property <bool> usb-busy;
+    callback log-chosen();
+
+    // the driver display: what the unit sent our stand-in for it (dim.state), and the car's speed as it is now
+    in property <bool> dim-connected;
+    in property <[DimApp]> dim-apps;
+    in-out property <int> dim-app;              // which of them is shown
+    in-out property <int> dim-row;              // which of its lines is marked
+    in property <[string]> dim-sound;
+    in property <image> dim-cover;
+    in property <bool> has-dim-cover;
+    in property <[string]> dim-turn;
+    in property <string> dim-note-title;
+    in property <[string]> dim-note-lines;
+    in property <float> speed-now;
+    callback dim-pick(int, int, int, int);      // the screen's id, its app, the item, the action
+    callback dim-again();
+    in-out property <bool> dim-open;            // the driver display's view is unfolded
+    // the display's real look, drawn by ihu-dim from the user's own display files, when there are any
+    in property <image> dim-look;
+    in property <bool> has-dim-look;
+    callback dim-look-wanted(bool, bool);       // wanted or not; with the map view or not
+    callback dim-key(string);                   // a steering-wheel key for it: menu left right up down ok
+    property <bool> look-wanted: root.dim-open && root.running && !root.compact;
+    changed look-wanted => { root.dim-look-wanted(root.look-wanted, root.dim-window-map); }
+
+    in-out property <int> tab;
+    in-out property <bool> compact;             // only the unit's screen and what is used while it runs
+    callback compact-changed();                 // the window takes the size of that view
+    in property <bool> console-on;              // the console agent answers in the running unit
+    in-out property <string> log-word;          // only the lines with this word
+    in-out property <int> log-index;            // 0 the panel's and the tools', 1 driver display, 2 modem, 3 the unit's debug port
+
+    property <DimApp> shown: root.dim-apps[root.dim-app];
+    property <bool> wheel: root.running && root.dim-connected;
+    function wheel-key(k: string) {
+        if root.has-dim-look {
+            root.dim-key(k);
+        } else if k == "left" {
+            root.dim-app = Math.max(0, root.dim-app - 1);
+            root.dim-row = 0;
+        } else if k == "right" {
+            root.dim-app = Math.max(0, Math.min(root.dim-apps.length - 1, root.dim-app + 1));
+            root.dim-row = 0;
+        } else if k == "up" {
+            root.dim-row = Math.max(0, root.dim-row - 1);
+        } else if k == "down" {
+            root.dim-row = Math.max(0, Math.min(root.shown.rows.length - 1, root.dim-row + 1));
+        } else if k == "ok" && root.shown.rows.length > 0 {
+            root.dim-pick(root.shown.id, root.shown.app, root.shown.rows[root.dim-row].id, 1);
+        }
+    }
+
+    property <bool> open: root.network-index == 2 || root.network-index == 5;
+    property <bool> may-start: !root.running && root.problem == "" && (!root.open || root.open-agreed);
+    // the unit's screen is as large as the window lets it be: half size at least, the tabs keep their width
+    property <length> screen-h: root.compact ? Math.max(512px, Math.min(root.height - 262px, (root.width - 32px) / 0.75))
+        : Math.max(512px, Math.min(root.height - 288px, (root.width - 842px) / 0.75));
+    property <length> screen-w: root.screen-h * 0.75;
+    property <float> finger-scale: 768 / (root.screen-w / 1px);
+    property <[string]> net-names: ["modem stand-in", "closed network", "INTERNET", "no cable", "apps only", "network from ihu.toml"];
+
+    HorizontalLayout {
+        // placed by hand, so the window's size does not come from this layout: the screen's size is
+        // worked out from the window's, and the window has its smallest size stated above
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        padding: 16px;
+        spacing: 16px;
+
+        // left: the unit's screen, the mouse as one finger; under it what is used while it runs
+        VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+            width: root.screen-w;
+            if root.compact: HorizontalLayout {
+                spacing: 8px;
+                height: 40px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: !root.running ? Look.faint : root.health == 2 ? Look.bad : root.health == 1 ? Look.good : Look.warn;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: root.status; color: Look.text; font-size: 14px; font-weight: 700; overflow: elide; }
+                    if root.problem != "" || root.detail != "": Text { text: root.problem != "" ? root.problem : root.detail; color: root.problem != "" ? Look.bad : Look.dim; font-size: 11px; overflow: elide; }
+                }
+                VerticalLayout { alignment: center; Chip { text: "Full view"; clicked => { root.compact = false; root.compact-changed(); } } }
+                if !root.running: Big { text: "Start"; min-width: 84px; enabled: root.may-start; clicked => { root.start-unit(); } }
+                if root.running: Big { text: "Stop"; min-width: 84px; primary: false; clicked => { root.stop-unit(); } }
+            }
+            Rectangle {
+                width: root.screen-w;
+                height: root.screen-h;
+                background: black;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Look.line;
+                clip: true;
+                if root.has-screen: Image { source: root.screen; width: root.screen-w; height: root.screen-h; image-fit: fill; }
+                if !root.has-screen: VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    padding: 32px;
+                    Text {
+                        horizontal-alignment: center;
+                        color: Look.dim;
+                        font-size: 15px;
+                        text: root.units.length == 0 ? "No unit yet" : root.running ? (root.window ? "The screen is in QEMU's window" : "Starting…") : "The unit is off";
+                    }
+                    Text {
+                        horizontal-alignment: center;
+                        color: Look.faint;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        text: root.units.length == 0 ? "Import the eMMC dump of your own head unit: the tab Unit, at the right."
+                            : root.running ? (root.window ? "" : "The home screen comes after about half a minute.")
+                            : "Start shows its screen here. Click to tap, drag to swipe.";
+                    }
+                }
+                finger := TouchArea {
+                    enabled: root.running && root.has-screen;
+                    property <length> x0;
+                    property <length> y0;
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            self.x0 = self.mouse-x;
+                            self.y0 = self.mouse-y;
+                        } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                            root.touch(self.x0 / 1px * root.finger-scale, self.y0 / 1px * root.finger-scale, self.mouse-x / 1px * root.finger-scale, self.mouse-y / 1px * root.finger-scale);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Chip { text: "Apps view"; enabled: root.running && root.has-screen; clicked => { root.touch(720, 700, 60, 700); } }
+                Chip { text: "Back"; enabled: root.running && root.has-screen; clicked => { root.touch(60, 700, 720, 700); } }
+                Chip { text: "Top view"; enabled: root.running && root.has-screen; clicked => { root.touch(384, 5, 384, 600); } }
+                Rectangle { horizontal-stretch: 1; }
+                Chip { text: "Screenshot"; strong: true; enabled: root.running && root.has-screen; clicked => { root.save-pictures(); } }
+            }
+            if root.shot-note != "": Text { text: root.shot-note; color: Look.good; font-size: 12px; wrap: word-wrap; }
+            Section {
+                title: "SPEED";
+                note: !root.running ? "the unit is off" : Math.round(root.speed-now) == Math.round(root.speed) ? Math.round(root.speed) + " km/h" : Math.round(root.speed-now) + " km/h, going to " + Math.round(root.speed);
+                note-color: root.running ? Look.text : Look.faint;
+                Slider {
+                    enabled: root.running;
+                    minimum: 0;
+                    maximum: 200;
+                    step: 5;
+                    // both ways: the slider writes its value itself, which would end a one-way
+                    // binding, and the thumb would then stay where it was when a start sets 0
+                    value <=> root.speed;
+                    changed(v) => { root.speed = Math.round(v / 5) * 5; }
+                    released(v) => { root.speed-changed(Math.round(root.speed)); }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for v in [0, 5, 30, 50, 100, 130]: Chip {
+                        text: v == 0 ? "Stop" : v;
+                        enabled: root.running;
+                        on: root.running && Math.round(root.speed) == v;
+                        clicked => { root.speed = v; root.speed-changed(v); }
+                    }
+                }
+                if root.running && !root.compact: Text {
+                    text: "The car moves along its route. From 7 km/h this unit restricts for driving.";
+                    color: Look.dim;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // right: state, the driver display, and the settings and tools in tabs
+        if !root.compact: VerticalLayout {
+            spacing: 12px;
+            horizontal-stretch: 1;
+
+            Rectangle {
+                background: Look.card;
+                border-radius: 10px;
+                height: 68px;
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 18px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 6px;
+                            background: !root.running ? Look.faint : root.health == 2 ? Look.bad : root.health == 1 ? Look.good : Look.warn;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: root.status; color: Look.text; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                            if root.unit-index >= 0 && root.unit-index < root.units.length: VerticalLayout { alignment: center; Tag { text: root.units[root.unit-index]; } }
+                            VerticalLayout { alignment: center; Tag { text: root.net-names[root.network-index]; tint: root.open ? Look.warn : Look.dim; } }
+                            if root.processors-index == 1: VerticalLayout { alignment: center; Tag { text: "4 processors"; } }
+                            if root.keep-on: VerticalLayout { alignment: center; Tag { text: "remembers"; } }
+                        }
+                        if root.detail != "": Text { text: root.detail; color: Look.dim; font-size: 12px; overflow: elide; }
+                    }
+                    VerticalLayout { alignment: center; Chip { text: "Compact view"; clicked => { root.compact = true; root.compact-changed(); } } }
+                    VerticalLayout {
+                        alignment: center;
+                        if !root.running: Big { text: "Start"; enabled: root.may-start; clicked => { root.start-unit(); } }
+                        if root.running: Big { text: "Stop"; primary: false; clicked => { root.stop-unit(); } }
+                    }
+                }
+            }
+            if root.problem != "": Rectangle {
+                background: #3d1d19;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #7a3229;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    Text { text: root.problem; color: Look.bad; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+            if root.problem == "" && root.open && !root.open-agreed && !root.running: Rectangle {
+                background: #3a2e14;
+                border-radius: 8px;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    spacing: 10px;
+                    Text { text: "The network is set to the internet: agree to it under Network and car, or choose another."; color: Look.warn; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                    Chip { text: "Show"; clicked => { root.tab = 1; } }
+                }
+            }
+
+            // the driver display: a drawing of ours around what the unit really puts out for it
+            Rectangle {
+                background: Look.card;
+                border-radius: 10px;
+                vertical-stretch: 0;
+                VerticalLayout {
+                    padding: 12px;
+                    padding-left: 14px;
+                    spacing: 10px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 28px;
+                        Text { text: "DRIVER DISPLAY"; color: Look.accent; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; }
+                        Rectangle {
+                            width: 8px;
+                            VerticalLayout { alignment: center; Rectangle { height: 8px; border-radius: 4px; background: !root.running ? Look.faint : root.dim-connected ? Look.good : Look.warn; } }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            font-size: 12px;
+                            overflow: elide;
+                            color: root.running ? Look.text : Look.faint;
+                            text: !root.running ? "off" : !root.dim-connected ? "the unit has not connected yet"
+                                : root.dim-open ? "connected"
+                                : Math.round(root.speed-now) + " km/h" + (root.dim-sound.length > 0 ? "  ·  " + root.dim-sound[0] + (root.dim-sound.length > 1 ? ", " + root.dim-sound[1] : "") : "") + (root.dim-apps.length > 0 ? "  ·  " + root.dim-apps.length + " app screens" : "") + (root.has-dim ? "  ·  map picture" : "");
+                        }
+                        Chip { text: root.dim-open ? "Hide the contents" : "Show the contents"; on: root.dim-open; clicked => { root.dim-open = !root.dim-open; } }
+                        Chip { text: "In a window"; clicked => { root.dim-window(root.dim-window-map); } }
+                        Chip { text: "with the map view"; on: root.dim-window-map; clicked => { root.dim-window-map = !root.dim-window-map; root.dim-look-wanted(root.look-wanted, root.dim-window-map); } }
+                    }
+                    if root.dim-open: HorizontalLayout {
+                        alignment: center;
+                        wheel-keys := FocusScope {
+                            width: 736px;
+                            height: 276px;
+                            key-pressed(e) => {
+                                if !root.wheel { return reject; }
+                                if root.has-dim-look && (e.text == "m" || e.text == "M") { root.wheel-key("menu"); return accept; }
+                                if e.text == Key.LeftArrow { root.wheel-key("left"); return accept; }
+                                if e.text == Key.RightArrow { root.wheel-key("right"); return accept; }
+                                if e.text == Key.UpArrow { root.wheel-key("up"); return accept; }
+                                if e.text == Key.DownArrow { root.wheel-key("down"); return accept; }
+                                if e.text == Key.Return || e.text == " " { root.wheel-key("ok"); return accept; }
+                                reject
+                            }
+                            TouchArea { clicked => { wheel-keys.focus(); } }
+                            Rectangle {
+                                background: #0a0c0f;
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: wheel-keys.has-focus ? Look.accent : #2f3338;
+                                clip: true;
+                                if root.has-dim-look: Image { source: root.dim-look; width: 736px; height: 276px; image-fit: fill; }
+                                HorizontalLayout {
+                                    visible: !root.has-dim-look;
+                                    // left: the speed, and what plays
+                                    Rectangle {
+                                        width: 184px;
+                                        VerticalLayout {
+                                            padding: 14px;
+                                            spacing: 2px;
+                                            Text { text: Math.round(root.speed-now); color: white; font-size: 56px; font-weight: 300; horizontal-alignment: center; }
+                                            Text { text: "km/h"; color: Look.dim; font-size: 12px; horizontal-alignment: center; }
+                                            Text { text: root.speed-now < 0.5 ? "P" : "D"; color: Look.accent; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                                            Rectangle { vertical-stretch: 1; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                if root.has-dim-cover: Image { source: root.dim-cover; width: 40px; height: 40px; image-fit: contain; }
+                                                VerticalLayout {
+                                                    alignment: end;
+                                                    for line[i] in root.dim-sound: Text {
+                                                        text: line;
+                                                        color: i == 0 ? white : Look.dim;
+                                                        font-size: i == 0 ? 13px : 11px;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // middle: the unit's second output, as it is (640 x 480)
+                                    Rectangle {
+                                        width: 368px;
+                                        background: black;
+                                        if root.has-dim: Image { source: root.dim; width: 368px; height: 276px; image-fit: fill; }
+                                        if !root.has-dim: Text {
+                                            text: root.running ? "The map output: nothing drawn there yet" : "The map output";
+                                            color: #5e5c64;
+                                            font-size: 12px;
+                                        }
+                                        if root.dim-turn.length > 0: Rectangle {
+                                            y: 0;
+                                            height: 26px;
+                                            background: #000000b0;
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                spacing: 12px;
+                                                for line[i] in root.dim-turn: Text {
+                                                    text: line;
+                                                    color: i == 0 ? white : Look.warn;
+                                                    font-size: 12px;
+                                                    vertical-alignment: center;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                        }
+                                        if root.dim-note-title != "" || root.dim-note-lines.length > 0: Rectangle {
+                                            x: 24px;
+                                            width: parent.width - 48px;
+                                            y: parent.height - self.height - 16px;
+                                            height: note.preferred-height;
+                                            background: #1d1d1df0;
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: Look.accent;
+                                            note := VerticalLayout {
+                                                padding: 8px;
+                                                spacing: 2px;
+                                                Text { text: root.dim-note-title; color: white; font-size: 13px; font-weight: 700; overflow: elide; }
+                                                for line in root.dim-note-lines: Text { text: line; color: Look.dim; font-size: 12px; overflow: elide; }
+                                            }
+                                        }
+                                    }
+                                    // right: the app screen the unit sent, its lines to choose from
+                                    Rectangle {
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            spacing: 6px;
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                Text { text: root.dim-app > 0 ? "‹" : " "; color: Look.dim; font-size: 14px; width: 10px; }
+                                                Text {
+                                                    horizontal-stretch: 1;
+                                                    horizontal-alignment: center;
+                                                    text: root.dim-apps.length == 0 ? "No app screen" : root.shown.title == "" ? "App " + root.shown.app : root.shown.title;
+                                                    color: root.dim-apps.length == 0 ? Look.dim : white;
+                                                    font-size: 13px;
+                                                    font-weight: 700;
+                                                    overflow: elide;
+                                                }
+                                                Text { text: root.dim-app < root.dim-apps.length - 1 ? "›" : " "; color: Look.dim; font-size: 14px; width: 10px; }
+                                            }
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                spacing: 5px;
+                                                for a[i] in root.dim-apps: Rectangle {
+                                                    width: 6px;
+                                                    height: 6px;
+                                                    border-radius: 3px;
+                                                    background: i == root.dim-app ? Look.accent : #4a4a4a;
+                                                }
+                                            }
+                                            Rectangle {
+                                                vertical-stretch: 1;
+                                                clip: true;
+                                                if root.dim-apps.length > 0 && root.shown.rows.length == 0: Text { text: "nothing to choose here"; color: #5e5c64; font-size: 11px; }
+                                                // the marked line stays in sight: six fit
+                                                VerticalLayout {
+                                                    y: -Math.max(0, root.dim-row - 5) * 30px;
+                                                    height: root.shown.rows.length * 30px;
+                                                    for r[i] in root.shown.rows: Rectangle {
+                                                        height: 30px;
+                                                        border-radius: 6px;
+                                                        background: i == root.dim-row ? #ff780030 : transparent;
+                                                        Rectangle { x: 0; width: 3px; height: 18px; border-radius: 1.5px; background: i == root.dim-row ? Look.accent : transparent; }
+                                                        HorizontalLayout {
+                                                            padding-left: 10px;
+                                                            padding-right: 6px;
+                                                            spacing: 6px;
+                                                            if r.has-picture: Image { source: r.picture; width: 22px; image-fit: contain; }
+                                                            Text {
+                                                                text: r.text;
+                                                                color: r.selectable ? white : Look.dim;
+                                                                font-size: 12px;
+                                                                vertical-alignment: center;
+                                                                overflow: elide;
+                                                            }
+                                                        }
+                                                        TouchArea { clicked => { root.dim-row = i; wheel-keys.focus(); } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.dim-open: HorizontalLayout {
+                        spacing: 6px;
+                        Key { text: "←"; enabled: root.wheel; clicked => { root.wheel-key("left"); } }
+                        Key { text: "↑"; enabled: root.wheel; clicked => { root.wheel-key("up"); } }
+                        Key { text: "↓"; enabled: root.wheel; clicked => { root.wheel-key("down"); } }
+                        Key { text: "→"; enabled: root.wheel; clicked => { root.wheel-key("right"); } }
+                        Key { text: "OK"; strong: true; enabled: root.wheel && (root.has-dim-look || root.shown.rows.length > 0); clicked => { root.wheel-key("ok"); } }
+                        if root.has-dim-look: VerticalLayout { alignment: center; Chip { text: "Menu"; enabled: root.wheel; clicked => { root.wheel-key("menu"); } } }
+                        VerticalLayout { alignment: center; Chip { text: "Ask again"; enabled: root.wheel; clicked => { root.dim-again(); } } }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            text: root.has-dim-look ? "The display's own look, drawn from your display's files. Menu opens its app menu; the keys also work as M, arrows and Enter after a click on it."
+                                : "Our plain drawing of what the unit sent: there are no display files for the real look (./ihu-dim import). Keys: also arrows and Enter after a click on it.";
+                            color: Look.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                TabKey { text: "Unit"; on: root.tab == 0; mark: root.units.length == 0; clicked => { root.tab = 0; } }
+                TabKey { text: "Network and car"; on: root.tab == 1; clicked => { root.tab = 1; } }
+                TabKey { text: "Disks"; on: root.tab == 2; clicked => { root.tab = 2; } }
+                TabKey { text: "Apps"; on: root.tab == 3; clicked => { root.tab = 3; } }
+                TabKey { text: "Tools"; on: root.tab == 4; clicked => { root.tab = 4; } }
+                TabKey { text: "Log"; on: root.tab == 5; mark: root.busy && root.tab != 5; clicked => { root.tab = 5; } }
+            }
+
+            if root.tab == 0: Page {
+                vertical-stretch: 1;
+                Section {
+                    title: "WHICH UNIT";
+                    note: root.units.length == 0 ? "none imported yet" : "";
+                    note-color: Look.warn;
+                    if root.units.length > 0: Row {
+                        label: "Dump";
+                        hint: "The imported eMMC dump that is started.";
+                        ComboBox {
+                            width: 200px;
+                            enabled: !root.running;
+                            model: root.units;
+                            current-index <=> root.unit-index;
+                            selected => { root.changed(); }
+                        }
+                    }
+                    Row {
+                        label: "Import a dump";
+                        hint: "Your own unit's eMMC dump; it is only read.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 190px; text <=> root.dump; placeholder-text: "a file or a folder"; }
+                            Chip { tall: true; text: "File…"; clicked => { root.browse("dump"); } }
+                            Chip { tall: true; text: "Folder…"; clicked => { root.browse("dump-folder"); } }
+                            Text { text: "as"; color: Look.dim; font-size: 12px; vertical-alignment: center; }
+                            LineEdit { width: 90px; text <=> root.dump-name; placeholder-text: "a name"; }
+                            Button { text: "Import"; primary: root.units.length == 0; enabled: !root.busy && root.dump != "" && root.dump-name != ""; clicked => { root.import-dump(); } }
+                        }
+                    }
+                }
+                Section {
+                    title: "HOW IT RUNS";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "Processors";
+                        hint: "The unit has four. With four its start is no faster and its clock runs a tenth slow; sound has no gaps.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Chip { text: "1"; on: root.processors-index == 0; clicked => { root.processors-index = 0; root.changed(); } }
+                            Chip { text: "4"; on: root.processors-index == 1; clicked => { root.processors-index = 1; root.changed(); } }
+                        }
+                    }
+                    Row {
+                        label: "Stops by itself after";
+                        hint: "Minutes.";
+                        SpinBox { width: 120px; minimum: 1; maximum: 1440; value <=> root.minutes; edited => { root.changed(); } }
+                    }
+                    Row {
+                        label: "Screen in a window of its own";
+                        hint: "QEMU's window instead of the picture at the left.";
+                        Switch { checked <=> root.window; toggled => { root.changed(); } }
+                    }
+                    Row {
+                        label: "Sound";
+                        hint: root.sound ? "On this PC's sound; or, with a file name ending in .wav, written there instead." : "What the unit and its apps play.";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.sound: LineEdit { width: 220px; text <=> root.sound-file; placeholder-text: "into a file: out/sound.wav"; edited => { root.changed(); } }
+                            Switch { checked <=> root.sound; toggled => { root.changed(); } }
+                        }
+                    }
+                    Row {
+                        label: "Graphics";
+                        hint: "Off draws nothing and the start stops early: for comparison only.";
+                        Switch { checked <=> root.graphics; toggled => { root.changed(); } }
+                    }
+                }
+            }
+
+            if root.tab == 1: Page {
+                vertical-stretch: 1;
+                Section {
+                    title: "NETWORK";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "On the unit's Ethernet";
+                        hint: root.network-index == 0 ? "Our stand-in for the car's modem: position, Wi-Fi, ping. Nothing leaves this PC."
+                            : root.network-index == 1 ? "QEMU's own network, no modem. Nothing leaves this PC."
+                            : root.network-index == 2 ? "QEMU's network with the way out to the internet."
+                            : root.network-index == 3 ? "No cable."
+                            : root.network-index == 4 ? "The modem stand-in, and apps reach the names below by TCP. The unit's own servers stay unreachable."
+                            : "From ihu.toml: " + root.network-other;
+                        ComboBox {
+                            width: 200px;
+                            model: root.network-other == "" ? ["Modem stand-in", "Closed network", "Internet", "No cable", "Apps only (filtered)"] : ["Modem stand-in", "Closed network", "Internet", "No cable", "Apps only (filtered)", "As in ihu.toml"];
+                            current-index <=> root.network-index;
+                            selected => { root.open-agreed = false; root.changed(); }
+                        }
+                    }
+                    if root.network-index == 4: Row {
+                        label: "Names apps may reach";
+                        hint: "Parted by spaces, each with all names below it. Any other is refused and listed in the modem log.";
+                        LineEdit { width: 320px; placeholder-text: "example.org api.example.net"; text <=> root.allow; edited => { root.changed(); } }
+                    }
+                    if root.open: Rectangle {
+                        background: #3a2e14;
+                        border-radius: 8px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: "With a way out, the unit's own programs contact Volvo's servers as the car this dump came from: a second copy of that unit, from this address, reporting an emulator's faults. It can also reach the other devices on this network.";
+                                color: Look.warn;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            // until it is ticked the choice is not written to ihu.toml: the tools read that file
+                            CheckBox { text: "I want that for this start"; checked <=> root.open-agreed; toggled => { root.changed(); } }
+                        }
+                    }
+                }
+                Section {
+                    title: "WHERE THE CAR IS";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "Position";
+                        hint: "Latitude and longitude that the modem stand-in reports.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 97px; text <=> root.latitude; edited => { root.changed(); } }
+                            LineEdit { width: 97px; text <=> root.longitude; edited => { root.changed(); } }
+                        }
+                    }
+                    Row {
+                        label: "Route";
+                        hint: "A GPX track, or lines of \"latitude, longitude\". Empty: a round of 2 km.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 200px; enabled: !root.running; text <=> root.route; placeholder-text: "a round of 2 km"; edited => { root.changed(); } }
+                            Chip { tall: true; text: "File…"; enabled: !root.running; clicked => { root.browse("route"); } }
+                        }
+                    }
+                    Row {
+                        label: "Date and time arrive after";
+                        hint: "Seconds from the start; this PC's time. 0: never, the clock stays at \"--:--\".";
+                        SpinBox { width: 120px; minimum: 0; maximum: 600; value <=> root.clock-after; edited => { root.changed(); } }
+                    }
+                }
+                Section {
+                    title: "THE CAR, WHILE THE UNIT RUNS";
+                    note: root.running ? "sent at once" : "start the unit to use these";
+                    note-color: root.running ? Look.good : Look.faint;
+                    Row {
+                        enabled: root.running;
+                        label: "Night";
+                        hint: "The light sensor. Apps are told; the launcher's own look stays.";
+                        Switch { enabled: root.running; checked <=> root.car-night; toggled => { root.car("night " + (root.car-night ? "on" : "off")); } }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Dimmer: " + Math.round(root.car-dim);
+                        hint: "The wheel beside the light switch, 0 to 15.";
+                        Slider {
+                            width: 200px;
+                            enabled: root.running;
+                            minimum: 0;
+                            maximum: 15;
+                            step: 1;
+                            value <=> root.car-dim;
+                            released(v) => { root.car-dim = Math.round(v); root.car("dim " + Math.round(v)); }
+                        }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Car mode";
+                        hint: "4 behaves as driving; the names of 0 to 3 are not known.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for m in [0, 1, 2, 3, 4]: Chip {
+                                text: m == 4 ? "4 driving" : m;
+                                enabled: root.running;
+                                on: root.running && root.car-mode == m;
+                                clicked => { root.car-mode = m; root.car("mode " + m); }
+                            }
+                        }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Doors open";
+                        hint: "Front and rear, all at once.";
+                        Switch { enabled: root.running; checked <=> root.car-doors; toggled => { root.car("doors " + (root.car-doors ? "open" : "shut")); } }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Tyre pressures";
+                        hint: "kPa: one number for all wheels, or four.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 124px; enabled: root.running; text <=> root.car-tyres; accepted => { root.car("tyres " + root.car-tyres); } }
+                            Button { text: "Send"; width: 70px; enabled: root.running; clicked => { root.car("tyres " + root.car-tyres); } }
+                        }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Distance to empty";
+                        hint: "As the trip computer reports it.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 124px; enabled: root.running; text <=> root.car-range; accepted => { root.car("range " + root.car-range); } }
+                            Button { text: "Send"; width: 70px; enabled: root.running; clicked => { root.car("range " + root.car-range); } }
+                        }
+                    }
+                    Row {
+                        enabled: root.running;
+                        label: "Any message";
+                        hint: "From the vehicle processor, as hex: the message number, then its bytes.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 124px; enabled: root.running; text <=> root.car-raw; accepted => { root.car("raw " + root.car-raw); } }
+                            Button { text: "Send"; width: 70px; enabled: root.running; clicked => { root.car("raw " + root.car-raw); } }
+                        }
+                    }
+                }
+            }
+
+            if root.tab == 2: Page {
+                vertical-stretch: 1;
+                Section {
+                    title: "HARD DISK";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "The unit has a hard disk";
+                        hint: "Where installed apps live (\\HDD3).";
+                        Switch { checked <=> root.hard-disk; toggled => { root.changed(); } }
+                    }
+                    if root.hard-disk: Row {
+                        label: "Its file";
+                        hint: "Empty: hdd.img. Or a dump of a real disk, or a name that New makes a disk for.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 200px; enabled: !root.running; text <=> root.disk; placeholder-text: "hdd.img"; edited => { root.changed(); } }
+                            Chip { tall: true; text: "File…"; enabled: !root.running; clicked => { root.browse("disk"); } }
+                            Button { text: "New"; enabled: !root.busy && !root.running; clicked => { root.new-disk(); } }
+                        }
+                    }
+                    if root.hard-disk && root.disk != "": Row {
+                        label: "It is a dump of a real disk";
+                        hint: "Then nothing here writes it: what the unit writes is forgotten, and Install and Remove refuse.";
+                        Switch { checked <=> root.disk-is-dump; toggled => { root.changed(); } }
+                    }
+                }
+                Section {
+                    title: "WHAT THE UNIT WRITES";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "Remember it";
+                        hint: root.keep-on ? "The unit gets its own copy of the eMMC and its own disk in this folder. The dump itself is never written." : "Off: every start begins from the dump, as if nothing had happened before.";
+                        Switch { checked <=> root.keep-on; toggled => { root.changed(); } }
+                    }
+                    if root.keep-on: HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.keep; placeholder-text: "a folder, e.g. out/unit"; edited => { root.changed(); } }
+                        Chip { tall: true; text: "Folder…"; clicked => { root.browse("keep"); } }
+                    }
+                }
+            }
+
+            if root.tab == 3: Page {
+                vertical-stretch: 1;
+                Section {
+                    title: "SIDELOAD AN APP";
+                    Row {
+                        label: "The app";
+                        hint: "A package or project folder, or a .zip.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 260px; text <=> root.package; placeholder-text: "a folder or a .zip"; }
+                            Chip { tall: true; text: "Folder…"; clicked => { root.browse("package"); } }
+                            Chip { tall: true; text: "Zip…"; clicked => { root.browse("package-zip"); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            color: Look.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            text: "Try: a unit of its own with only this app, opened for you, its log lines in the Log tab. Install: onto the hard disk beside the others, while the unit is off.";
+                        }
+                        Button { text: "Install"; enabled: !root.busy && !root.running && root.package != ""; clicked => { root.put(); } }
+                        Button { text: "Try"; primary: true; enabled: !root.busy && root.package != ""; clicked => { root.try-app(); } }
+                    }
+                }
+                Section {
+                    title: "ON THE HARD DISK";
+                    note: root.app-list.length == 0 ? root.apps : root.running ? "stop the unit to remove one" : "";
+                    for a in root.app-list: HorizontalLayout {
+                        spacing: 10px;
+                        height: 30px;
+                        Text { text: a; color: Look.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Chip { text: "Remove"; enabled: !root.busy && !root.running; clicked => { root.remove-which = a; root.remove-app(); } }
+                    }
+                }
+                Section {
+                    title: "USB STICK";
+                    note: root.usb-in ? "in the unit, as \\UH10" : root.running ? "out" : "start the unit to put one in";
+                    note-color: root.usb-in ? Look.good : Look.dim;
+                    Row {
+                        label: "What is on it";
+                        hint: "A folder becomes a stick; an image is only read. Empty: the last stick.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 240px; text <=> root.usb-what; placeholder-text: "a folder or an .img file"; }
+                            Chip { tall: true; text: "Folder…"; clicked => { root.browse("usb"); } }
+                            Chip { tall: true; text: "Image…"; clicked => { root.browse("usb-image"); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        Button { text: "Save its files"; enabled: !root.usb-in && !root.usb-busy; clicked => { root.usb("save"); } }
+                        Button { text: "Pull out"; enabled: root.running && root.usb-in && !root.usb-busy; clicked => { root.usb("out"); } }
+                        Button { text: "Put in"; primary: true; enabled: root.running && !root.usb-in && !root.usb-busy; clicked => { root.usb("in"); } }
+                    }
+                }
+                Section {
+                    title: "CONSOLE IN THE UNIT";
+                    note: root.console-on ? "open: a command answers in a second or two" : root.running ? "not open in this unit" : "a command runs in a unit of its own, about 100 s";
+                    note-color: root.console-on ? Look.good : Look.dim;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> root.command; placeholder-text: "a command of cmd.exe"; accepted => { if (root.console-on) { root.run-command(); } } }
+                        Button { text: "Run"; primary: true; enabled: (root.console-on || !root.busy) && root.command != ""; clicked => { root.run-command(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            color: Look.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            text: root.console-on ? "The answer is in the Log tab, under Console." : "For quick answers: install the Console tile once (unit off), start, then open it.";
+                        }
+                        Button { text: "Install the tile"; enabled: !root.running && !root.busy; clicked => { root.tool("console-install"); } }
+                        Button { text: "Open it"; enabled: root.running && !root.console-on && !root.busy; clicked => { root.tool("console-open"); } }
+                    }
+                }
+            }
+
+            if root.tab == 4: Page {
+                vertical-stretch: 1;
+                Section {
+                    title: "CHECKS";
+                    note: root.busy ? "one is running: see the Log tab" : "each starts a unit of its own, beside yours";
+                    note-color: root.busy ? Look.warn : Look.dim;
+                    Row { label: "Doctor"; hint: "What is missing or does not fit together. A second."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("doctor"); } } }
+                    Row { label: "Check"; hint: "The unit's start, its links and its stand-ins: 54 points, 2 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("check"); } } }
+                    Row { label: "Wi-Fi"; hint: "Ticks Wi-Fi in the unit's settings and connects to the stand-in's network. 3 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("wifi"); } } }
+                    Row { label: "Sound test"; hint: "A program in the unit plays a tone; what comes out is compared."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("tone"); } } }
+                    Row { label: "Timing"; hint: "How long the start takes, three times."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("bench"); } } }
+                }
+                Section {
+                    title: "WHAT IS LOGGED";
+                    note: root.running ? "used at the next start" : "";
+                    Row {
+                        label: "Device accesses";
+                        hint: "Lines per device in io.txt. 0: none, and the unit runs fastest.";
+                        SpinBox { width: 120px; minimum: 0; maximum: 100000; value <=> root.log-devices; edited => { root.changed(); } }
+                    }
+                    Row { label: "Vehicle processor messages"; Switch { checked <=> root.log-vehicle; toggled => { root.changed(); } } }
+                    Row { label: "Ethernet frames"; Switch { checked <=> root.log-ethernet; toggled => { root.changed(); } } }
+                    Row { label: "Hard disk commands"; Switch { checked <=> root.log-disk; toggled => { root.changed(); } } }
+                }
+            }
+
+            if root.tab == 5: Rectangle {
+                vertical-stretch: 1;
+                background: Look.card;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ComboBox {
+                            width: 270px;
+                            model: ["This panel and its tools", "Driver display: what the unit sent", "Modem stand-in", "The unit's debug port", "Console", "Boot log, from the start"];
+                            current-index <=> root.log-index;
+                            selected => { root.log-chosen(); }
+                        }
+                        if root.log-index == 3 || root.log-index == 5: LineEdit { width: 190px; placeholder-text: "only lines with…"; text <=> root.log-word; }
+                        Text {
+                            horizontal-stretch: 1;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            color: Look.dim;
+                            font-size: 12px;
+                            text: root.log-index == 0 ? "" : root.log-index == 5 ? "From the first line; the newest are under the debug port." : "The end of the file, as it grows.";
+                        }
+                    }
+                    TextEdit {
+                        vertical-stretch: 1;
+                        read-only: true;
+                        font-size: 11px;
+                        wrap: no-wrap;
+                        text: root.output;
+                        // follow what is written: the newest lines are the ones to see
+                        // (the boot log from the start stays at its first line)
+                        changed content-height => { self.content-y = root.log-index == 5 ? 0px : Math.min(0px, self.visible-height - self.content-height); }
+                        changed text => { self.content-y = root.log-index == 5 ? 0px : Math.min(0px, self.visible-height - self.content-height); }
+                    }
+                }
+            }
+        }
+    }
+}

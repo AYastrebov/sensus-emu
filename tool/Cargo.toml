@@ -1,0 +1,34 @@
+[package]
+name = "ihu"
+version = "0.1.0"
+edition = "2021"
+description = "Runs and drives the emulated Sensus head unit: start, touch, apps, disks, car signals, stand-ins for the modem and the driver display"
+license = "GPL-2.0-or-later"
+publish = false
+
+[dependencies]
+libc = "0.2"
+slint = { version = "=1.19.1", optional = true }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+toml = "0.8"
+serde_json = { version = "1", optional = true }
+# the MCP server runs an agent's JavaScript (src/mcp.rs)
+rquickjs = { version = "0.15.0", default-features = false, features = ["std"], optional = true }
+
+[profile.release]
+opt-level = 2
+debug = false
+
+[workspace]
+
+[build-dependencies]
+slint-build = { version = "=1.19.1", optional = true }
+
+[features]
+default = ["panel", "mcp"]
+# the window with the settings; without it (--no-default-features) the program builds in seconds
+panel = ["dep:slint", "dep:slint-build"]
+# the MCP server (`ihu mcp`): QuickJS, which is C and so needs the target's C compiler
+mcp = ["dep:rquickjs", "dep:serde_json"]

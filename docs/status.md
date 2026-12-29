@@ -1,0 +1,81 @@
+# What works, and how sure we are
+
+State of 2026-12-29. All of it is **PC**: seen in this emulator with one IHU 3.2 dump (its OS image C).
+None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
+many of those readings were done once, by one reader.
+
+Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 74 in `tool/` and 8 in `dim/`, `./ihu tone` 4 of 4, `./ihu wifi`.
+
+## The unit itself
+
+| Area | Works | Missing or unsure |
+|---|---|---|
+| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen once, cause unknown) |
+| Screen and touch | home screen, apps view, top view, settings, keyboard; taps and swipes | three home tiles say "Loading...", the fourth "Navigation not available" |
+| Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC | `notes/gles-gaps.md`: limits and formats are the PC's (an app can pass here and fail in a car); the back buffer keeps its content after a swap, a unit's does not; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
+| Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
+| Storage | eMMC (read-only dump), a hard disk of ours with nine partitions, serial flash, RAM disk | the disk is empty: no maps, speech, Gracenote or the apps the dumped unit had; no real disk dump was tried |
+| USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running | phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
+| Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor |
+| Bluetooth, tuner, MOST, cameras | | no models |
+| Reset | every device is reset | ignition off was never sent (it ends the run) |
+
+## Apps
+
+| | Result |
+|---|---|
+| Sideload (`ihu try`, `ihu install`) | the tile appears, QtArbiter starts the program, it draws, takes touches, goes full screen |
+| The unit's own installer | installs a USB VBF (DATA-pack shape) with `--keep`; the app is there at the next start. The "deployment" shape reported from real 3.2 cars, and a repeat with the same version letters: not tried |
+| Stopwatch, Jelly, Boink, NES Player (picture and tone), DIM Test, the Slint showcase (internet test passes in `filtered`) | run |
+| Files | runs: browsing, copying, folders, an inventory of the unit. Pictures on a stick are refused by the unit's own Qt (a rule on allowed folders, **read**), so a car should do the same |
+| Android Auto+ | not tried |
+| The two libraries apps need | the real ones, in `libs/`; where they lie on a real unit was never seen |
+
+## The car around it
+
+| Stand-in | Answers | Does not |
+|---|---|---|
+| Vehicle processor | the link, the start chain, speed and gear (driving restriction from 7 km/h on this unit), clock, night, dimmer, car mode, doors, tyres, range, the sound-source switch, five requests the unit waits on | most of about 180 commands; fuel level, outside temperature, odometer, trip (not found as messages, or only in another author's list: `notes/ihu32-messages.md`); two of our values disagree with that list (gear answer, "doors closed") and were not changed |
+| Modem (VCM) | position with heading and speed along a route, Wi-Fi mode, the Wi-Fi scan-and-connect sequence, download status, the gateway announcement | about 85 of 90 operations: SIM and signal, "online" state, Wi-Fi disconnect, hotspot, telematics, diagnostics (TCP 13400). Any Wi-Fi password is accepted |
+| Network gate (`filtered`) | names on the allow list; TCP to them; everything else refused and logged | a connection to a bare address was never seen refused (the rule is written); long downloads and hours of running not tried |
+
+## The driver display
+
+| | Result |
+|---|---|
+| Video output (640x480) | shown and saved; an app's drawing on surface 1 appears there |
+| Messages from the unit | sound area, turn-by-turn, full app screens, notifications: read to the last byte and answered. Item update and hit list were never seen from the unit |
+| Steering-wheel choices | reach the unit; choosing a media row launches that app or source |
+| An app's own content | four "now playing" lines, only while the app has the car's sound (`AudioPriority = 0`); a row in the Media menu with category 1. An app's item list goes nowhere on this firmware (**read**, and nothing arrived) |
+| The real look (`ihu-dim`) | dials, gear, trip, tell-tales, cruise, start-up sweep, what plays, map view, notification template 21, the app menu. Not: other notification templates, fades, languages, the trip tab, head-up display. **Never compared with a real display**; the asset set and the dump are not known to be of the same car |
+
+## The tool
+
+| | Result |
+|---|---|
+| Commands, panel, console, MCP server | work as described in `guide.md` |
+| Panel | typing into its fields was never driven by a test (clicks were); the log filter is unit-tested only |
+| MCP | driven through the protocol by a script; not with a real client; `console`, `usbIn`, `put`, `pick`, `waitFor` not called through it |
+| Import | one dump, from one file and from parts; a damaged part and a non-dump are refused. A dump of another software release: never seen |
+| `ihu disk --disk FILE` | ignores the flag (shows the settings' disk); `ihu apps --disk FILE` works |
+
+## Scope
+
+One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is another machine and will not start.
+
+## Systems
+
+| System | State |
+|---|---|
+| Linux (Fedora 45, x86-64) | everything on this page |
+| macOS | never run. Prepared: no Linux-only tool or call is left in the disk, copy and process code, the graphics start has a second way, and the Rust code type-checks for it. What is left: `docs/macos.md` |
+| Windows | not looked at |
+
+## Distribution
+
+| What | State |
+|---|---|
+| The public copy (`pub/export.sh`) | 96 files, the leak scan passes; not committed, not pushed |
+| A copy of it built from nothing (new QEMU clone, set-up, build, import of the one dump, both crates' tests) | **PC**, 2026-12-29, in a temp folder on the author's PC: `./ihu check` 54 of 54 with the two libraries named, 54 of 54 with stand-ins, 53 of 54 with neither |
+| `./ihu-dim import` | the one set of display update files: both libraries byte for byte as the earlier tools made them |
+| Another PC, another dump, another display's files | never tried |

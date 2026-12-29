@@ -1,0 +1,19 @@
+[package]
+name = "ihu-dim"
+version = "0.1.0"
+edition = "2021"
+description = "A stand-in for the driver display: draws its scenes from a user's own DIM asset library. Holds no picture, font or text of the display itself."
+license = "GPL-2.0-or-later"
+
+[dependencies]
+png = "0.17"
+minifb = { version = "0.28", optional = true }
+ab_glyph = "0.2"
+
+[features]
+default = ["window"]
+# the live window (`ihu-dim window`): minifb, which has C parts and so needs the target's C compiler
+window = ["dep:minifb"]
+
+[profile.release]
+opt-level = 3

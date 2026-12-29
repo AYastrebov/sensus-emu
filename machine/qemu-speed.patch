@@ -1,0 +1,394 @@
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index 2572112..f0c9778 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -31,6 +31,7 @@
+ #include "exec/page-protection.h"
+ #include "exec/mmap-lock.h"
+ #include "exec/translation-block.h"
++#include "exec/cputlb.h"
+ #include "tcg/tcg.h"
+ #include "qemu/atomic.h"
+ #include "qemu/rcu.h"
+@@ -231,16 +232,18 @@ static inline TranslationBlock *tb_lookup(CPUState *cpu, TCGTBCPUState s)
+ {
+     TranslationBlock *tb;
+     CPUJumpCache *jc;
+-    uint32_t hash;
++    uint32_t hash, gen;
+ 
+     /* we should never be trying to look up an INVALID tb */
+     tcg_debug_assert(!(s.cflags & CF_INVALID));
+ 
+     hash = tb_jmp_cache_hash_func(s.pc);
+     jc = cpu->tb_jmp_cache;
++    gen = qatomic_read(&cpu->tb_jmp_gen);        /* IHU */
+ 
+     tb = qatomic_read(&jc->array[hash].tb);
+     if (likely(tb &&
++               jc->array[hash].gen == gen &&
+                jc->array[hash].pc == s.pc &&
+                tb->cs_base == s.cs_base &&
+                tb->flags == s.flags &&
+@@ -254,6 +257,7 @@ static inline TranslationBlock *tb_lookup(CPUState *cpu, TCGTBCPUState s)
+     }
+ 
+     jc->array[hash].pc = s.pc;
++    jc->array[hash].gen = gen;
+     qatomic_set(&jc->array[hash].tb, tb);
+ 
+ hit:
+@@ -944,7 +948,16 @@ cpu_exec_loop(CPUState *cpu, SyncClocks *sc)
+ 
+         while (!cpu_handle_interrupt(cpu, &last_tb)) {
+             TranslationBlock *tb;
+-            TCGTBCPUState s = cpu->cc->tcg_ops->get_tb_cpu_state(cpu);
++            TCGTBCPUState s;
++
++#ifndef CONFIG_USER_ONLY
++            /* IHU: another CPU's flush for all (cputlb.c) */
++            if (unlikely(qatomic_read(&cpu->tlb_flush_req))) {
++                tcg_ihu_tlb_flush_asked(cpu);
++                last_tb = NULL;
++            }
++#endif
++            s = cpu->cc->tcg_ops->get_tb_cpu_state(cpu);
+             s.cflags = cpu->cflags_next_tb;
+ 
+             /*
+@@ -980,6 +993,7 @@ cpu_exec_loop(CPUState *cpu, SyncClocks *sc)
+                 h = tb_jmp_cache_hash_func(s.pc);
+                 jc = cpu->tb_jmp_cache;
+                 jc->array[h].pc = s.pc;
++                jc->array[h].gen = qatomic_read(&cpu->tb_jmp_gen);
+                 qatomic_set(&jc->array[h].tb, tb);
+             }
+ 
+diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
+index 7f7c208..6e347d9 100644
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -421,12 +421,79 @@ void tlb_flush(CPUState *cpu)
+     tlb_flush_by_mmuidx(cpu, ALL_MMUIDX_BITS);
+ }
+ 
++/*
++ * IHU: a flush for all CPUs without stopping them all.
++ *
++ * QEMU does such a flush as "safe work": every CPU leaves its code, the
++ * flush is done, all go on. Windows CE with four processors asks for about
++ * 17000 of them a second, and the unit then ran slower than with one.
++ *
++ * Here each other CPU is asked by a flag, which it looks at before every
++ * block of code it runs (cpu_exec_loop), and pushed out of the block it is
++ * in. The asking CPU waits until each has emptied its TLB or runs no code
++ * (it then looks at the flag before it runs any), and meanwhile does what
++ * the others ask of it, so two that ask at once do not wait for each other
++ * for ever. When it goes on, no CPU can use an entry from before: that is
++ * what the guest was promised. The others empty their whole TLB also when
++ * one page was meant.
++ *
++ * Set by the machine; without it QEMU's own way is used. So it is when the
++ * asking CPU holds the big lock: another may wait for that lock inside its
++ * block of code, and would never look at the flag.
++ */
++bool tcg_ihu_shootdown;
++
++void tcg_ihu_tlb_flush_asked(CPUState *cpu)
++{
++    if (qatomic_xchg(&cpu->tlb_flush_req, false)) {
++        tlb_flush(cpu);
++    }
++}
++
++static void tlb_flush_others_now(CPUState *src)
++{
++    CPUState *cpu;
++
++    CPU_FOREACH(cpu) {
++        if (cpu != src) {
++            qatomic_set(&cpu->tlb_flush_req, true);
++            smp_mb();
++            if (qatomic_read(&cpu->running)) {
++                /* out of the block it runs, not out of cpu_exec() */
++                qatomic_set(&cpu->neg.icount_decr.u16.high, -1);
++            }
++        }
++    }
++    CPU_FOREACH(cpu) {
++        unsigned n = 0;
++
++        if (cpu == src) {
++            continue;
++        }
++        while (qatomic_read(&cpu->tlb_flush_req) &&
++               qatomic_read(&cpu->running)) {
++            tcg_ihu_tlb_flush_asked(src);
++            if (++n & 0xff) {
++                cpu_relax();
++            } else {
++                sched_yield();
++            }
++        }
++    }
++}
++
+ void tlb_flush_by_mmuidx_all_cpus_synced(CPUState *src_cpu, MMUIdxMap idxmap)
+ {
+     const run_on_cpu_func fn = tlb_flush_by_mmuidx_async_work;
+ 
+     tlb_debug("mmu_idx: 0x%"PRIx16"\n", idxmap);
+ 
++    if (tcg_ihu_shootdown && !bql_locked()) {
++        tlb_flush_by_mmuidx(src_cpu, idxmap);
++        tlb_flush_others_now(src_cpu);
++        return;
++    }
++
+     flush_all_helper(src_cpu, fn, RUN_ON_CPU_HOST_INT(idxmap));
+     async_safe_run_on_cpu(src_cpu, fn, RUN_ON_CPU_HOST_INT(idxmap));
+ }
+@@ -624,6 +691,12 @@ void tlb_flush_page_by_mmuidx_all_cpus_synced(CPUState *src_cpu,
+     /* This should already be page aligned */
+     addr &= TARGET_PAGE_MASK;
+ 
++    if (tcg_ihu_shootdown && !bql_locked()) {
++        tlb_flush_page_by_mmuidx(src_cpu, addr, idxmap);
++        tlb_flush_others_now(src_cpu);
++        return;
++    }
++
+     /*
+      * Allocate memory to hold addr+idxmap only when needed.
+      * See tlb_flush_page_by_mmuidx for details.
+diff --git a/accel/tcg/tb-jmp-cache.h b/accel/tcg/tb-jmp-cache.h
+index c3a505e..7d5cdd9 100644
+--- a/accel/tcg/tb-jmp-cache.h
++++ b/accel/tcg/tb-jmp-cache.h
+@@ -12,7 +12,7 @@
+ #include "qemu/rcu.h"
+ #include "exec/cpu-common.h"
+ 
+-#define TB_JMP_CACHE_BITS 12
++#define TB_JMP_CACHE_BITS 14
+ #define TB_JMP_CACHE_SIZE (1 << TB_JMP_CACHE_BITS)
+ 
+ /*
+@@ -27,6 +27,14 @@ typedef struct CPUJumpCache {
+     struct {
+         TranslationBlock *tb;
+         vaddr pc;
++        /*
++         * IHU: the CPU's tb_jmp_gen when the entry was made; with another
++         * value it is stale. A flush is then one increment and nothing is
++         * emptied, so the cache can be larger: Windows CE flushes its TLB,
++         * and with it this cache, some thousand times a second, and 4096
++         * entries were too few for its many programs (12 bits before).
++         */
++        uint32_t gen;
+     } array[TB_JMP_CACHE_SIZE];
+ } CPUJumpCache;
+ 
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index 4313864..c06b9c8 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -897,10 +897,16 @@ static void tb_jmp_cache_inval_tb(TranslationBlock *tb)
+     CPUState *cpu;
+ 
+     if (tb_cflags(tb) & CF_PCREL) {
+-        /* A TB may be at any virtual address */
+-        CPU_FOREACH(cpu) {
+-            tcg_flush_jmp_cache(cpu);
+-        }
++        /*
++         * A TB may be at any virtual address.
++         * IHU: QEMU emptied every CPU's jump cache here, at each block that
++         * goes (thousands a second under Windows CE, which writes into
++         * pages that hold code). Nothing needs it: the block has CF_INVALID
++         * set before it comes here, tb_lookup() compares the flags of what
++         * it finds in the cache, and a block's memory is not used again
++         * before tb_flush(), which empties the caches itself.
++         */
++        (void)cpu;
+     } else {
+         uint32_t h = tb_jmp_cache_hash_func(tb->pc);
+ 
+diff --git a/accel/tcg/translate-all.c b/accel/tcg/translate-all.c
+index 328d96a..6d50864 100644
+--- a/accel/tcg/translate-all.c
++++ b/accel/tcg/translate-all.c
+@@ -625,14 +625,9 @@ void cpu_io_recompile(CPUState *cpu, uintptr_t retaddr)
+  */
+ void tcg_flush_jmp_cache(CPUState *cpu)
+ {
+-    CPUJumpCache *jc = cpu->tb_jmp_cache;
+-
+-    /* During early initialization, the cache may not yet be allocated. */
+-    if (unlikely(jc == NULL)) {
+-        return;
+-    }
+-
+-    for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
+-        qatomic_set(&jc->array[i].tb, NULL);
+-    }
++    /*
++     * IHU: every entry of the CPU's cache is stale from here (cpu-exec.c,
++     * tb_lookup). This may come from another thread.
++     */
++    qatomic_inc(&cpu->tb_jmp_gen);
+ }
+diff --git a/hw/sd/sd.c b/hw/sd/sd.c
+index a30c541..3e329b0 100644
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -140,9 +140,18 @@ typedef struct QEMU_PACKED {
+ QEMU_BUILD_BUG_MSG(sizeof(RPMBDataFrame) != 512,
+                    "invalid RPMBDataFrame size");
+ 
++/* IHU: see sd_blk_read */
++#define IHU_RA_SIZE (128 * KiB)
++
+ struct SDState {
+     DeviceState parent_obj;
+ 
++    /* IHU: read ahead (sd_blk_read), and "an eMMC was seen inserted" */
++    uint8_t *ihu_ra;
++    uint64_t ihu_ra_addr;
++    uint32_t ihu_ra_len;
++    bool ihu_inserted;
++
+     /* SD Memory Card Registers */
+     uint32_t ocr;
+     uint8_t scr[8];
+@@ -1113,19 +1122,74 @@ static const VMStateDescription sd_vmstate = {
+     },
+ };
+ 
++/*
++ * IHU: an eMMC is soldered in. QEMU asked the disk file whether it is
++ * inserted before every block, which costs as much as reading it.
++ */
++static bool ihu_inserted(SDState *sd)
++{
++    if (!sd->blk) {
++        return false;
++    }
++    if (sd->ihu_inserted) {
++        return true;
++    }
++    if (!blk_is_inserted(sd->blk)) {
++        return false;
++    }
++    sd->ihu_inserted = sd_is_emmc(sd);
++    return true;
++}
++
+ static void sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_read_block(addr, len);
+     addr += sd_part_offset(sd);
++    /*
++     * IHU: an eMMC's blocks are read from the disk file 128 KiB at a time.
++     * One block at a time, as QEMU does it, was a tenth of the time the
++     * unit takes to start: it reads some hundred thousand of them, mostly
++     * one after the other. Every write of this card drops what was read
++     * ahead (ihu_ra_drop); nobody else writes to the file.
++     */
++    if (sd->blk && sd_is_emmc(sd) && len <= IHU_RA_SIZE) {
++        if (!sd->ihu_ra) {
++            sd->ihu_ra = g_malloc(IHU_RA_SIZE);
++        }
++        if (addr < sd->ihu_ra_addr ||
++            addr + len > sd->ihu_ra_addr + sd->ihu_ra_len) {
++            int64_t size = blk_getlength(sd->blk);
++            uint32_t n = IHU_RA_SIZE;
++
++            if (size > 0 && addr + n > size) {
++                n = addr < size ? size - addr : 0;
++            }
++            sd->ihu_ra_len = 0;
++            if (n >= len && blk_pread(sd->blk, addr, n, sd->ihu_ra, 0) >= 0) {
++                sd->ihu_ra_addr = addr;
++                sd->ihu_ra_len = n;
++            }
++        }
++        if (sd->ihu_ra_len) {
++            memcpy(sd->data, sd->ihu_ra + (addr - sd->ihu_ra_addr), len);
++            return;
++        }
++    }
+     if (!sd->blk || blk_pread(sd->blk, addr, len, sd->data, 0) < 0) {
+         fprintf(stderr, "sd_blk_read: read error on host side\n");
+     }
+ }
+ 
++static void ihu_ra_drop(SDState *sd)
++{
++    sd->ihu_ra_len = 0;
++}
++
+ static void sd_blk_write(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_write_block(addr, len);
+     addr += sd_part_offset(sd);
++    ihu_ra_drop(sd);
+     if (!sd->blk || blk_pwrite(sd->blk, addr, len, sd->data, 0) < 0) {
+         fprintf(stderr, "sd_blk_write: write error on host side\n");
+     }
+@@ -1292,6 +1356,7 @@ static void emmc_rpmb_blk_write(SDState *sd, uint64_t addr, uint32_t len)
+         }
+         sd->rpmb.result.address = frame->address;
+         addr = lduw_be_p(&frame->address) * RPMB_DATA_LEN + sd_part_offset(sd);
++        ihu_ra_drop(sd);
+         if (blk_pwrite(sd->blk, addr, RPMB_DATA_LEN, frame->data, 0) < 0) {
+             error_report("sd_blk_write: write error on host side");
+             stw_be_p(&sd->rpmb.result.result, RPMB_RESULT_WRITE_FAILURE);
+@@ -2665,7 +2730,7 @@ static size_t sd_write_data(SDState *sd, const void *buf, size_t length)
+     int i;
+     const uint8_t *value = buf;
+ 
+-    if (!sd->blk || !blk_is_inserted(sd->blk)) {
++    if (!ihu_inserted(sd)) {
+         return length;
+     }
+ 
+@@ -2813,7 +2878,7 @@ static size_t sd_read_data(SDState *sd, void *buf, size_t length)
+     uint32_t io_len;
+     uint8_t *value = buf;
+ 
+-    if (!sd->blk || !blk_is_inserted(sd->blk)) {
++    if (!ihu_inserted(sd)) {
+         memset(buf, dummy_byte, length);
+         return length;
+     }
+diff --git a/include/exec/cputlb.h b/include/exec/cputlb.h
+index f7f7020..5319612 100644
+--- a/include/exec/cputlb.h
++++ b/include/exec/cputlb.h
+@@ -137,6 +137,10 @@ void tlb_flush(CPUState *cpu);
+  */
+ void tlb_flush_all_cpus_synced(CPUState *src_cpu);
+ 
++/* IHU: see accel/tcg/cputlb.c */
++extern bool tcg_ihu_shootdown;
++void tcg_ihu_tlb_flush_asked(CPUState *cpu);
++
+ /**
+  * tlb_flush_page_by_mmuidx:
+  * @cpu: CPU whose TLB should be flushed
+diff --git a/include/hw/core/cpu.h b/include/hw/core/cpu.h
+index b54035f..c9b63bd 100644
+--- a/include/hw/core/cpu.h
++++ b/include/hw/core/cpu.h
+@@ -519,6 +519,10 @@ struct CPUState {
+     MemoryRegion *memory;
+ 
+     struct CPUJumpCache *tb_jmp_cache;
++    /* IHU: the count of the cache's flushes (accel/tcg/tb-jmp-cache.h) */
++    uint32_t tb_jmp_gen;
++    /* IHU: another CPU wants this one's TLB emptied (accel/tcg/cputlb.c) */
++    bool tlb_flush_req;
+ 
+     GArray *gdb_regs;
+     int gdb_num_regs;

@@ -1,0 +1,243 @@
+# Using the emulator
+
+Every command runs from the emulator's folder. `./ihu` is a launcher: it rebuilds `tool/` when a source is newer, then runs it.
+`./ihu help` is the full list; this guide goes by task. Flags stand before or after the command and change one
+setting for that call.
+
+- [First time](#first-time) · [Starting and stopping](#starting-and-stopping) · [The panel](#the-panel)
+- [Touch and pictures](#touch-and-pictures) · [Apps](#apps) · [The hard disk](#the-hard-disk) · [USB sticks](#usb-sticks)
+- [The car](#the-car) · [The driver display](#the-driver-display) · [Network](#network) · [Sound](#sound)
+- [Console and logs](#console-and-logs) · [For agents](#for-agents) · [Settings](#settings) · [When it goes wrong](#when-it-goes-wrong)
+
+## First time
+
+```sh
+git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+machine/setup.sh && ninja -C build qemu-system-arm     # about 5 min
+./ihu import DUMP                                      # DUMP: a whole-eMMC image file, or the folder ihu-dump wrote
+./ihu doctor
+```
+
+**A unit** is one imported dump: a folder in `units/` with the OS image the machine starts (`image.nb0`), the
+addresses in it that the machine needs (`image.tab`), and where the dump lies (`unit.toml`). The emulator holds
+nothing of any car by itself.
+
+- A single dump file is used where it lies (`--copy` for a copy). It is opened read-only, and `ihu check` compares
+  its hash with the import's.
+- `--name NAME` names the unit (default `unit`); `--image A|B|C` takes another of the dump's OS images.
+- With several units, `unit = "NAME"` in `ihu.toml` or `--unit NAME` says which one starts. `./ihu units` lists them.
+- Only an IHU 3.2 (R-Car H2) dump starts. Only one dump was ever imported.
+
+Apps need two libraries that no eMMC has (`Qt5Cored.dll`, `msvcr90d.dll`); they are in `libs/` and go onto every
+disk the tool makes. A disk made before they were there gets them with `./ihu essential` (unit off).
+
+## Starting and stopping
+
+```sh
+./ihu run 600                  # 600 s; logs in out/. Ends with a line of health; status 1 if the start failed
+./ihu run 600 --window         # the screen in QEMU's window; the mouse is one finger
+./ihu run 600 --smp 4          # four processors: no faster at the start, but sound without gaps
+./ihu run 600 --keep my-unit   # a unit that remembers: its own eMMC copy, hard disk and flash in that folder
+./ihu run 600 -o /tmp/a        # logs and sockets elsewhere: two units at once need two folders
+./ihu stop
+```
+
+Without `--keep`, everything the unit writes is forgotten at the end: each start begins from the same state. The
+home screen is up after about 33 s. The first screen may ask to update the Gracenote database or show a message;
+tap it away.
+
+## The panel
+
+`./ihu panel` is a window for all of it:
+
+- **Left**: the unit's screen (click = tap, drag = swipe; it grows with the window), buttons for the apps view, Back,
+  the top view and a screenshot (PNG into `shots/`), and the car's speed.
+- **Top right**: the state with the unit, network and other choices as tags, and Start/Stop. Under it the driver
+  display card: one line; "Show the contents" opens the display itself, drawn by `./ihu-dim` from your display's
+  files (dials, the unit's texts, its app menu), with steering-wheel keys and a Menu key. Without display files
+  (`./ihu-dim import`) it is our plain view of what the unit sent. "With the map view" switches both to the map
+  layout; "In a window" opens the display at full size.
+- **Tabs**, each in titled groups: Unit (which dump, import, processors, window, sound), Network and car (network
+  mode, allowed names, position, route; and while the unit runs: night, dimmer, car mode, doors, tyres, range, any
+  message), Disks, Apps (sideload, the installed apps each with Remove, USB stick, console), Tools (the checks, what
+  is logged), Log (the panel's output, driver display, modem, debug port, console, the boot log, with a filter word).
+- **File… and Folder…** beside a path open the desktop's chooser (`zenity` on Linux); a path can always be typed.
+- **Compact view** (the button beside Start, or `./ihu panel compact`): only the screen, Start/Stop, the gesture
+  buttons and the speed, in a narrow window. "Full view" brings the rest back; the unit runs on.
+
+It writes `ihu.toml`. A network with a way out to the internet is asked for each time and never saved unticked.
+
+## Touch and pictures
+
+```sh
+./ihu tap 384 552              # a tap at x y of the 768x1024 screen
+./ihu tap 720 700 60 700       # a drag: from a home tile's row, this swipe goes to the apps view
+./ihu shot s.ppm               # a picture of the screen
+```
+
+Ways around the screen, as taps: open a home tile `tap 400 540`; apps view `tap 720 700 60 700` (after a tile is
+open); scroll the apps `tap 400 780 400 250`; top view (settings, manual, profile) `tap 384 5 384 600`. In the apps
+view the sideloaded apps stand after the unit's own, in PackageID order (six to a row is a guess: seen with two).
+
+## Apps
+
+An app is named by its package folder (the one with `ManifestFile.ini`), its project folder (`build/pkg` is found),
+or a `.zip`.
+
+```sh
+./ihu try APP [SECONDS] [--window] [--smp 4]   # a fresh disk with only this app, a unit, a tap on its tile; then the app's log lines
+./ihu install APP                              # onto the standing disk, beside the others; not while a unit runs on it
+./ihu apps;  ./ihu remove 0xB6                 # what is on the disk; take one off, by PackageID or name
+```
+
+`try` is the short loop while developing: its unit and logs are in `out/try`, so `./ihu shot f.ppm -o out/try` and
+`./ihu tap X Y -o out/try` reach it while it runs.
+
+**The unit's own installer** takes a USB VBF as a car does: put the `.vbf` on a stick, start with `--keep DIR --usb
+FOLDER`, and answer Yes when the unit asks (about 70 s in). The app is in the apps view at the next start.
+The VBF is made with a USB packer such as [vbf-usb-pack](https://github.com/madboydwg/vbf-usb-pack).
+
+Tried: Stopwatch, Files, NES Player, Jelly, Boink, the Slint showcase, DIM Test, and a trial app for the driver display.
+Not tried: Android Auto+.
+
+## The hard disk
+
+The unit has a SATA disk beside its eMMC; installed apps live on it (`\HDD3\Qt\0x<PackageID>\app`). Here it is a
+file: by default `hdd.img`, made by the tool with the nine FAT32 partitions the unit mounts as `\HDD` to `\HDD9`.
+
+```sh
+./ihu disk                     # which file, its partitions, the apps on it
+./ihu disk new [FILE]          # a new empty one; with FILE it becomes the unit's disk
+./ihu disk attach FILE         # a dump of a real unit's disk: never written, the unit's writes are forgotten
+./ihu disk attach FILE --copy  # a working copy of it in disks/, which may be written
+./ihu disk default             # back to hdd.img
+```
+
+No dump of a real disk was ever tried.
+
+## USB sticks
+
+```sh
+./ihu run 300 --usb my-files   # a stick is in from the start, made of that folder's files: \UH10 in the unit
+./ihu usb in my-files          # into the running unit;  ./ihu usb in  puts the last one back
+./ihu usb out
+./ihu usb save back            # the stick's files, with what the unit and its apps wrote, into that folder
+```
+
+A folder becomes a FAT32 stick that the unit may write (`OUT/usb.img`). An image file is only read.
+
+## The car
+
+```sh
+./ihu speed 80                 # the car gains speed as a car does and drives along its route; 0 stops it
+./ihu run 300 --speed 50 --route way.gpx    # from the start; a GPX track, or lines of "lat, lon"
+./ihu run 300 --pos 59.33,18.07             # where it stands (default: Gothenburg)
+./ihu car night on             # night off | dim 0..15 | mode 0..4 | doors open|shut | tyres KPA [x4] | range N
+./ihu car raw AD96 00          # any vehicle-processor message, as hex
+```
+
+From 7 km/h this unit restricts for driving: tiles grey out and apps are told. The clock arrives 60 s after the
+start (`clock_after`), as on a car, where it comes from the vehicle processor. Mode 4 behaves as driving and is the
+default: the climate bar is filled with it.
+
+## The driver display
+
+The unit feeds the driver display (DIM) two things, and both are visible:
+
+- **Video**: a second output of 640x480, where the navigation draws its map and an app can draw through surface 1.
+  `./ihu dim FILE.ppm` copies the picture; the machine keeps it as `OUT/dim.ppm`.
+- **Screens and texts** over a network link: what plays, turn-by-turn, the app menu's screens, notifications. Our
+  stand-in for the display logs them in `OUT/dim.txt` (pictures in `OUT/dim/`) and keeps the current state in
+  `OUT/dim.state`.
+
+```sh
+./ihu-dim window --board live --map live    # the display in its real look, beside a running unit
+./ihu-dim render out.png --board last       # one picture of what the unit sent last
+./ihu dim pick ID APP ROW ACTION            # a choice at the steering wheel: ROW is the row's group, ACTION 0 moved / 1 confirmed
+./ihu dim again                             # the display's request to send the screens again
+```
+
+In the `ihu-dim` window: M opens the app menu in the right dial, arrows move, Enter confirms and tells the unit.
+`ihu-dim` draws nothing of its own: it needs a driver display's asset libraries, which `./ihu-dim import FILE.vbf ...`
+makes from that display's update files (`dim/README.md`).
+
+What a sideloaded app can put there (`notes/dim-app-api.md`): four "now playing" lines while it
+has the car's sound, and its name as a row of the Media menu when its category is 1. An item list of its own is
+taken by the unit and shown nowhere.
+
+## Network
+
+The unit's Ethernet goes to a stand-in for the car's modem (VCM) at 198.18.32.1. Four modes (`--net`, or `network`
+in `ihu.toml`):
+
+| Mode | The unit reaches |
+|---|---|
+| `vcm` (default) | the modem and display stand-ins only. Nothing leaves the PC |
+| `filtered` | also, by TCP, the names in `allow` (and names below them), through `passt`. Every other name is refused and logged in `vcm.txt`; the home network and this PC are never reachable |
+| `open` | the internet |
+| `closed`, `none` | QEMU's own closed network; no cable |
+
+**`open` is a decision for each run, by the person whose dump it is.** The unit boots a real car's dump: its own programs would contact
+Volvo's servers as a second copy of that car. `filtered` is the mode for testing an app's internet use:
+
+```sh
+./ihu try path/to/your-app 600 --net filtered
+./ihu run 600 --net filtered --allow "example.org api.example.net"
+./ihu wifi                     # ticks Wi-Fi in the unit's settings and connects to the stand-in's network: PASS, 3 min
+```
+
+## Sound
+
+```sh
+./ihu run 300 --sound on       # what the unit plays, on this PC (PipeWire)
+./ihu run 300 --sound f.wav    # into a file
+./ihu tone                     # a test program plays 2 s in the unit; what came out is compared: 4 PASS lines
+```
+
+Only the music output is modelled. An app that asks the car for the sound first (as on a car) is given it.
+
+## Console and logs
+
+```sh
+./ihu log                      # the unit's boot log (its debug port); -f follows, a WORD keeps lines with it
+./ihu console install          # once per disk: a tile "Console" (PackageID 0xB7); needs IHU_SENSUS_IHU, see below
+./ihu console open             # after a start: taps that tile
+./ihu console 'dir \HDD3\Qt'   # a cmd.exe command in the running unit, answered in about 2 s
+./ihu console                  # a prompt. Each line is a command of its own: cd does not last
+./ihu cmd 'dir \HDD3' 'ver'    # the same without a running unit: starts one of its own, about 100 s
+```
+
+`console` and `cmd` use `cmd.exe` and `console.dll` of [sls13n/sensus-ihu](https://github.com/sls13n/sensus-ihu), which has no
+licence and is no part of the emulator: clone it and name its folder in the variable `IHU_SENSUS_IHU`. The console's
+agent is built with `console/build.sh`, which needs the SDK of [sensus-kit](https://github.com/AYastrebov/sensus-kit)
+(`IHU_KIT`).
+
+The run folder (`out/`, or `-o DIR`) holds: `ser0.txt` the unit's debug port, `io.txt` the machine's own notes,
+`vcm.txt` the modem stand-in (names asked, Wi-Fi, console), `dim.txt` the driver display, `console.txt`, `qemu.log`.
+
+## For agents
+
+`./ihu mcp` is an MCP server on stdio with two tools, `read` and `execute`, that run JavaScript against an object
+`ihu` (start, touch, pictures, logs, console, car, driver display). `notes/mcp.md`.
+
+```sh
+claude mcp add ihu -- "$PWD/ihu" mcp
+```
+
+## Settings
+
+`ihu.toml` holds them; `./ihu help settings` explains each, `./ihu settings` shows them. The panel writes the file.
+A file that cannot be read, an unknown key, or a value the unit cannot have is an error before anything starts.
+
+## When it goes wrong
+
+| What you see | Look at |
+|---|---|
+| A command refuses to start | `./ihu doctor`; the message names the missing file or the lock ("in use": another unit has that folder or disk) |
+| Black screen | wait 35 s; then the last lines of `./ihu log`, and `out/io.txt` for "ihu-gl" warnings |
+| The start "did not finish" | `./ihu check`: the first FAIL line is the place; `./ihu log Exception` |
+| An app's tile does nothing | `./ihu log 0x000000b6` (its PackageID): QtArbiter says why (a manifest rule broken, a missing program, a refused PackageID) |
+| No app opens; `./ihu check` fails "QtArbiter cannot load IVIExtension.dll" | the two libraries are missing on the disk: put them into `libs/`, then `./ihu essential` |
+| An app draws wrongly here | `notes/gles-gaps.md`: what the graphics stand-in leaves out |
+| The clock shows `--:--` | it comes 60 s after the start |
+| Once in many starts the unit stops early in its debugger (JITDbgr) | start again; cause unknown |

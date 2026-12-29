@@ -1,0 +1,12 @@
+#!/bin/sh
+# ihu : the emulated unit's one program (its source is tool/). Builds it when a source is newer, then runs it.
+# ./ihu help
+D=$(cd "$(dirname "$0")" && pwd); B=$D/tool/target/release/ihu
+if [ ! -x "$B" ] || [ -n "$(find "$D/tool/src" "$D/tool/ui" "$D/tool/Cargo.toml" "$D/tool/build.rs" -newer "$B" -print -quit)" ]; then
+  cargo build --release --quiet --manifest-path "$D/tool/Cargo.toml" >&2 || exit 2
+fi
+# this folder is the one the program works on, also when it was built in another (a copy, a moved folder)
+IHU_ROOT=$D; export IHU_ROOT
+# ihu.env (not in git): where things outside this folder are, e.g. IHU_KIT, IHU_SENSUS_IHU, IHU_LIBS
+[ -f "$D/ihu.env" ] && { set -a; . "$D/ihu.env"; set +a; }
+exec "$B" "$@"

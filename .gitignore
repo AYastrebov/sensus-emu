@@ -1,0 +1,19 @@
+# a user's own car: never commit any of these
+/units/
+/out/
+/hdd.img
+/hdd.img.sec
+/disks/
+/ihu.toml
+/ihu.env
+/shots/
+/dim/assets/
+# Qt's and Microsoft's libraries: see libs/README.md
+/libs/*.dll
+# builds
+/qemu-src/
+/build/
+/tool/target/
+/dim/target/
+/console/build/
+/test/*/build/

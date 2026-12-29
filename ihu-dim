@@ -1,0 +1,9 @@
+#!/bin/sh
+# ihu-dim : the driver display's stand-in (source in dim/, a crate of its own: nothing of tool/ is used or changed).
+# ./ihu-dim window            the display in a window, its needle on the running unit's speed (./ihu speed 80)
+# ./ihu-dim render OUT.png --speed 80
+d=$(cd "$(dirname "$0")" && pwd)
+(cd "$d/dim" && cargo build --release -q) || exit 1
+IHU_ROOT=$d; export IHU_ROOT
+[ -f "$d/ihu.env" ] && { set -a; . "$d/ihu.env"; set +a; }
+exec "$d/dim/target/release/ihu-dim" "$@"
