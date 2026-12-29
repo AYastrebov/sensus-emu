@@ -278,7 +278,9 @@ pub const RUN_FILES: &[&str] = &[
 pub fn log_folder(out: &Path) -> Res<()> {
     if out.is_dir() {
         let ours = out.join("ihu.lock").exists() || out.join("ser0.txt").exists();
-        let empty = std::fs::read_dir(out).map(|mut d| d.next().is_none()).unwrap_or(false);
+        // what does not make it somebody's: the Finder's note of its window, and folders of logs of ours
+        // (out/bench and out/check are there before anything is in out itself)
+        let empty = std::fs::read_dir(out).map(|d| d.flatten().all(|e| e.file_name() == ".DS_Store" || e.path().join("ihu.lock").exists())).unwrap_or(false);
         if !ours && !empty {
             return err(format!("{} has files and is no folder of logs of ours (no ihu.lock, no ser0.txt): give an empty or a new folder", out.display()));
         }

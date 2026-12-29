@@ -13,6 +13,7 @@
 # builds
 /qemu-src/
 /build/
+/angle/
 /tool/target/
 /dim/target/
 /console/build/

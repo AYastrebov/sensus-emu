@@ -89,7 +89,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 | What works, what does not, how sure each statement is | [`docs/status.md`](docs/status.md) |
 | How it is built: the machine, the stand-ins, the data that flows between them | [`docs/architecture.md`](docs/architecture.md) |
 | Changing it: build, checks, debugging, adding a device or a car signal | [`docs/development.md`](docs/development.md) |
-| macOS: what is prepared for it and what is left to do there (it runs on Linux only) | [`docs/macos.md`](docs/macos.md) |
+| macOS: how to build it there, what was run, what is open | [`docs/macos.md`](docs/macos.md) |
 | Coding agents | [`AGENTS.md`](AGENTS.md); the MCP server: [`notes/mcp.md`](notes/mcp.md) |
 | The driver display re-created | [`dim/README.md`](dim/README.md) |
 | The protocols, as read from the unit's code | [`notes/`](notes/) (list in `docs/architecture.md`) |
@@ -97,7 +97,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 
 ## What the PC needs
 
-Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
+A Mac: [`docs/macos.md`](docs/macos.md). Otherwise Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
 and `mtools`. For single features: `passt` (filtered internet), PipeWire (sound on the PC),
 ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https://github.com/AYastrebov/sensus-kit)
 (the console agent and the test programs). Apps also need two libraries that are not included: `libs/README.md`.

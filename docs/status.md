@@ -68,7 +68,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 | System | State |
 |---|---|
 | Linux (Fedora 45, x86-64) | everything on this page |
-| macOS | never run. Prepared: no Linux-only tool or call is left in the disk, copy and process code, the graphics start has a second way, and the Rust code type-checks for it. What is left: `docs/macos.md` |
+| macOS (27.3, Apple M2 Max) | `./ihu check` 54 of 54 with one and with four processors, drawn through Metal by ANGLE; an app sideloaded and opened; the driver display; panel and MCP server start. Open: a click in QEMU's own window, sound by ear, `--net filtered` (needs `passt`, Linux only). `docs/macos.md` |
 | Windows | not looked at |
 
 ## Distribution

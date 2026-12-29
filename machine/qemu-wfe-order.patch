@@ -1,0 +1,36 @@
+--- a/target/arm/tcg/op_helper.c
++++ b/target/arm/tcg/op_helper.c
+@@ -660,7 +660,16 @@
+      * Wait that moment here: going to sleep and being woken costs both
+      * processors far more. Not with one processor: nobody can send it.
+      */
++    /*
++     * The moment is 300 times cpu_relax() on x86, some 10 us. An ARM host's
++     * is a nanosecond or so; there it is 30 us by the clock (measured: best).
++     */
++#if defined(__x86_64__) || defined(__i386__)
+     for (int i = 0; i < 300 && CPU_NEXT(first_cpu); i++) {
++#else
++    for (int64_t end = get_clock() + 30000;
++         CPU_NEXT(first_cpu) && get_clock() < end; ) {
++#endif
+         if (qatomic_read(&env->event_register)) {
+             if (qatomic_xchg(&env->event_register, false)) {
+                 return;
+@@ -679,7 +688,15 @@
+ 
+     env->halt_reason = HALT_WFE;
+     cs->exception_index = EXCP_HLT;
+-    cs->halted = 1;
++    /*
++     * IHU, order: "halted" must be seen by the others before this processor
++     * looks at its event register for the last time (cpu_has_work(), under
++     * the big lock). HELPER(sev) does the reverse: the register, a barrier,
++     * then "halted". Without a barrier here too, both may see the old value
++     * and the event is lost. Taking the lock is one on x86, not on ARM: on
++     * an Apple processor the start with four processors hung.
++     */
++    qatomic_set_mb(&cs->halted, 1);
+     cpu_loop_exit(cs);
+ #endif
+ }

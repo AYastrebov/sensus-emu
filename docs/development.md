@@ -4,7 +4,7 @@
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
-machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 3 patches
+machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 6 patches
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
 machine/pgo.sh                        # optional, 10 min, needs a unit: profile-guided rebuild, the start a seventh faster
 ./ihu doctor
@@ -18,9 +18,10 @@ machine/pgo.sh                        # optional, 10 min, needs a unit: profile-
 - `console/build.sh` and `test/*/build.sh` build the small ARM programs with the kit's toolchain
   ([sensus-kit](https://github.com/AYastrebov/sensus-kit); name its folder in `IHU_KIT`).
 
-The three patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
+The six patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
 processors), `qemu-usb-settle.patch` (a stick takes a moment after a port reset), `qemu-speed.patch` (translated
-code survives the unit's address-space switches).
+code survives the unit's address-space switches), `qemu-wfe-order.patch` (the first one made right for ARM hosts), `qemu-cocoa-nap.patch` and `qemu-mac-lock.patch`
+(Mac only: no App Nap; a taken lock is tried for a moment before the thread sleeps).
 
 ## After a change
 

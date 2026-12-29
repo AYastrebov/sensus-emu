@@ -1,0 +1,29 @@
+--- a/util/qemu-thread-posix.c
++++ b/util/qemu-thread-posix.c
+@@ -106,6 +106,26 @@
+ 
+     assert(mutex->initialized);
+     qemu_mutex_pre_lock(mutex, file, line);
++#if defined(__APPLE__) && defined(__aarch64__)
++    /*
++     * IHU: macOS puts a thread to sleep in the kernel as soon as a lock is
++     * taken, and waking it costs far more than the locks here are held for.
++     * With four processors most of the time went there, and the unit was so
++     * slow that its own programs missed each other at the start. So try for
++     * some microseconds first.
++     */
++    err = pthread_mutex_trylock(&mutex->lock);
++    for (int i = 0; err == EBUSY && i < 100; i++) {
++        for (int k = 0; k < 8; k++) {
++            asm volatile("isb");
++        }
++        err = pthread_mutex_trylock(&mutex->lock);
++    }
++    if (!err) {
++        qemu_mutex_post_lock(mutex, file, line);
++        return;
++    }
++#endif
+     err = pthread_mutex_lock(&mutex->lock);
+     if (err)
+         error_exit(err, __func__);
