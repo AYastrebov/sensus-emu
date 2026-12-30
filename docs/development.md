@@ -35,7 +35,7 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | `dim/` | `(cd dim && cargo test --release)` | 10 passed |
 | sound | `./ihu tone` | 4 PASS |
 | network, modem stand-in | `./ihu wifi` | PASS, 3 min |
-| speed | `./ihu bench` | about 30 s to the home screen after `pgo.sh` (Linux; a Mac: 33 s); without it 35 s (Linux), about 45 s (a Mac; not measured since `qemu-lookup.patch`) |
+| speed | `./ihu bench` | about 30 s to the home screen after `pgo.sh` (Linux; a Mac: 33 s); without it 35 s (Linux), about 45 s (a Mac) |
 | anything an app touches | `./ihu try` with an app you know, e.g. [sensus-stopwatch](https://github.com/AYastrebov/sensus-stopwatch) | "first frame", no exception |
 
 `ihu check` compares the dump's hash with the import's: it also proves the dump was not written.
