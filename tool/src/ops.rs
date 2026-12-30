@@ -117,6 +117,8 @@ pub fn check(mut set: Settings, out: &Path) -> Res<u32> {
     // LVS.dll state 0x20009, and a faster start turns the order round.)
     let asks = io.lines().find_map(|l| l.strip_prefix("lvs: ")?.split(' ').next()?.parse::<u64>().ok()).unwrap_or(0);
     line(asks > 100, "the display link's driver is awake and asks the display (io.txt)", "the display link's driver does not ask the display: no touch (io.txt)");
+    let commands = io.lines().find_map(|l| l.strip_prefix("bt: ")?.split(' ').next()?.parse::<u64>().ok()).unwrap_or(0);
+    line(commands > 40, "the Bluetooth stack has set up its chip (io.txt)", "the Bluetooth stack has not set up its chip: the phone's tiles stay at \"Loading...\" (io.txt)");
     let complaints = io.lines().filter(|l| l.contains("ihu-gl") && !l.contains("compiled for the PowerVR chip") && !l.contains("format 0x8c02")).count();
     line(complaints == 0, "no complaint from the graphics stand-in", "the graphics stand-in complains (io.txt)");
     let acks = std::fs::read_to_string(out.join("vcm.txt")).map(|t| t.lines().filter(|l| l.contains("operation 0902 ack")).count()).unwrap_or(0);

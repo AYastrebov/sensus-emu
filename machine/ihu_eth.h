@@ -78,6 +78,8 @@ static struct {
     bool i2c_read, i2c_last;
     bool i2c_on;                    /* the chip answered this transfer's address */
     bool i2c_tx;                    /* ICRXTX was written and not yet sent */
+    bool i2c_ee;                    /* it is with the Bluetooth EEPROM */
+    uint16_t ee_at;
     int i2c_n;                      /* bytes of this transfer so far */
     uint8_t sw_reg;
     uint32_t sw_val, csr[256];
@@ -431,11 +433,13 @@ static void sw_write(uint8_t reg, uint32_t v)
 #define I2C_MST     0x10
 #define I2C_MNR     0x40
 
-/* the address was sent: the chip answers at 0x0a only */
+/* the address was sent: the chip answers at 0x0a, and the EEPROM with the
+ * Bluetooth settings (ihu_bt.h) at its own */
 static void i2c_start(void)
 {
     eth.n_i2c++;
-    if (eth.icmar >> 1 != 0x0a) {
+    eth.i2c_ee = eth.icmar >> 1 == BT_EEPROM;
+    if (eth.icmar >> 1 != 0x0a && !eth.i2c_ee) {
         /* nobody answers: the controller says so and ends the transfer with
          * a stop of its own, which it reports like any other */
         eth.icmsr |= I2C_MNR | I2C_MST;
@@ -466,7 +470,9 @@ static void i2c_sent(void)
      * sends none */
     if (eth.i2c_tx) {
         eth.i2c_tx = false;
-        if (eth.i2c_n == 0) {
+        if (eth.i2c_ee) {
+            eth.ee_at = eth.ee_at << 8 | (eth.icrxtx & 0xff);
+        } else if (eth.i2c_n == 0) {
             eth.sw_reg = eth.icrxtx;
             eth.sw_val = 0;
         } else if (eth.i2c_n <= 4) {
@@ -493,7 +499,8 @@ static void i2c_next(void)
         eth.icmsr |= I2C_MST;
         return;
     }
-    eth.icrxtx = eth.i2c_n < 4 ? eth.sw_val >> (24 - 8 * eth.i2c_n) & 0xff
+    eth.icrxtx = eth.i2c_ee ? bt_eeprom(eth.ee_at++) :
+                 eth.i2c_n < 4 ? eth.sw_val >> (24 - 8 * eth.i2c_n) & 0xff
                                : 0xff;
     if (eth.i2c_n < 5) {
         eth.i2c_n++;
@@ -505,8 +512,30 @@ static void i2c_next(void)
     }
 }
 
+/*
+ * I2C bus 1 has the chip with the certificate a phone wants to see before it
+ * starts CarPlay. Ours answers every transfer at once and has nothing: the
+ * certificate's length reads 0. With nobody at that address the unit's
+ * CarPlay program tries 50 times, and each time the driver looks at the
+ * status register for 100 ms without a pause, in the middle of the start.
+ */
+#define I2C1_BASE   0xe6518000
+#define I2C1_CERT   0x10
+
+static uint32_t i2c1_mar;
+
 static bool i2c_reg_read(hwaddr a, uint64_t *r)
 {
+    if (i2c1_mar >> 1 == I2C1_CERT) {
+        if (a == I2C1_BASE + 0x0c) {
+            *r = I2C_MAT | I2C_MDR | I2C_MDE | I2C_MST;
+            return true;
+        }
+        if (a == I2C1_BASE + 0x24) {
+            *r = 0;
+            return true;
+        }
+    }
     switch (a) {
     case I2C_BASE + 0x04: *r = eth.icmcr & ~0x20u; return true;
     case I2C_BASE + 0x0c: *r = eth.icmsr; return true;
@@ -520,6 +549,10 @@ static bool i2c_reg_read(hwaddr a, uint64_t *r)
 
 static bool i2c_reg_write(hwaddr a, uint64_t v)
 {
+    if (a == I2C1_BASE + 0x20) {
+        i2c1_mar = v & 0xff;
+        return false;                       /* it reads back */
+    }
     switch (a) {
     case I2C_BASE + 0x04: {
         bool start = (v & 1) && !(eth.icmcr & 1);
@@ -676,6 +709,7 @@ static void eth_exit(void)
  */
 static void eth_reset(void)
 {
+    i2c1_mar = 0;
     memset(eth.reg, 0, sizeof(eth.reg));
     eth.tx = eth.rx = 0;
     eth.pir = 8;
@@ -690,6 +724,8 @@ static void eth_reset(void)
     eth.pins = 0;
     eth.icmcr = eth.icmsr = eth.icmar = eth.icrxtx = 0;
     eth.i2c_read = eth.i2c_last = eth.i2c_on = eth.i2c_tx = false;
+    eth.i2c_ee = false;
+    eth.ee_at = 0;
     eth.i2c_n = 0;
     eth.sw_reg = 0;
     eth.sw_val = 0;

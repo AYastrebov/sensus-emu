@@ -32,6 +32,7 @@
 #include "system/address-spaces.h"
 #include "system/physmem.h"
 #include "target/arm/cpu.h"
+#include <zlib.h> /* crc32 */
 
 #define RAM_BASE    0x40000000u
 #define ROM_PHYS    0x40b00000u     /* OEMAddressTable: VA 0x80000000 */
@@ -355,6 +356,8 @@ static bool mmc_read(hwaddr a, uint64_t *r, unsigned size)
     return true;
 }
 
+static void bt_dma(void);       /* ihu_bt.h: the Bluetooth chip's port */
+
 static bool mmc_write(hwaddr a, uint64_t v, unsigned size)
 {
     if (a >= DMAC_BASE && a < DMAC_BASE + DMAC_NCH * 0x80) {
@@ -370,6 +373,7 @@ static bool mmc_write(hwaddr a, uint64_t v, unsigned size)
             return false;
         }
         mmc_dma();
+        bt_dma();
         return true;
     }
     if (a < MMC_BASE || a >= MMC_BASE + 0x100) {
@@ -855,6 +859,7 @@ static bool tdg_write(hwaddr a, uint64_t v)
 #include "ihu_lvs.h"
 #include "ihu_sub.h"
 #include "ihu_sata.h"
+#include "ihu_bt.h"
 #include "ihu_eth.h"
 #include "ihu_apix.h"
 #include "ihu_usb.h"
@@ -950,7 +955,7 @@ static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
     unsigned sh = 0;
     int s = ser_of(a, &so);
 
-    if (sub_read(a, &r) || lvs_read(a, &r) || rd_read(a, &r) ||
+    if (sub_read(a, &r) || lvs_read(a, &r) || bt_read(a, &r) || rd_read(a, &r) ||
         sata_read(a, &r) || eth_read(a, &r) || apix_read(a, &r) ||
         usb_read(a, &r) || snd_read(a, &r)) {
         return r;
@@ -1050,7 +1055,8 @@ static void io_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     hwaddr a = (uintptr_t)opaque + off, so;
     int s = ser_of(a, &so);
 
-    if (sub_write(a, val) || lvs_write(a, val) || rd_write(a, val) ||
+    if (sub_write(a, val) || lvs_write(a, val) || bt_write(a, val) ||
+        rd_write(a, val) ||
         sata_write(a, val) || eth_write(a, val) || apix_write(a, val) ||
         snd_write(a, val)) {
         return;
@@ -1145,6 +1151,7 @@ static void ihu_machine_reset(void *opaque)
     g_hash_table_remove_all(ihu.regs);
     sub_reset();
     lvs_reset();
+    bt_reset();
     du_reset();
     mmc_reset();
     nor_reset();
@@ -1264,6 +1271,7 @@ static void ihu_h2_init(MachineState *machine)
     du_init(machine);
     sub_init();
     lvs_init();
+    bt_init();
     sata_init();
     eth_init();
     usb_init();
