@@ -274,4 +274,5 @@ A file that cannot be read, an unknown key, or a value the unit cannot have is a
 | No app opens; `./ihu check` fails "QtArbiter cannot load IVIExtension.dll" | the two libraries are missing on the disk: put them into `libs/`, then `./ihu essential` |
 | An app draws wrongly here | `notes/gles-gaps.md`: what the graphics stand-in leaves out |
 | The clock shows `--:--` | it comes 60 s after the start |
-| Once in many starts the unit stops early in its debugger (JITDbgr) | start again; cause unknown |
+| Once in many starts the unit stops early in its debugger (JITDbgr) | start again; cause unknown. Keep `out/ser0.txt` of such a start if you can: it is the log that is needed |
+| `car_config` is set and the unit shows no change | `./ihu carconfig`: it says whether the unit's saved copy was found and changed |

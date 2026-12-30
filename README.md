@@ -21,8 +21,12 @@ It is made for two things: **testing apps** without a car, and **exploring what 
   install a VBF from an emulated USB stick, through the unit's own updater.
 - **Drive**: a speed and a route, so the unit restricts for driving and the position moves; night, car mode, doors,
   tyres, range and any other message of the vehicle processor.
+- **Change what the car has**: the unit's car configuration, one value at a time. With a head-up display set, the
+  unit shows its head-up display options and sends that display's settings to the car.
 - **See the driver display**: what the unit sends it (texts, pictures, the 640x480 map output), drawn in the
-  display's own look from a display's update files, with the steering-wheel keys.
+  display's own look from a display's update files, with the steering-wheel keys. The head-up display's picture,
+  which the driver display makes too, is drawn the same way.
+- **Plug things in**: a USB stick, in and out while the unit runs; an Xbox pad for an app that brings its driver.
 - **Hear it**: the music output, granted by the unit's sound arbiter as on a car.
 - **Let an app reach the internet, and nothing else**: a filtered network where only the names you list resolve.
 - **Look inside**: a console in the running unit, the boot log, screenshots, logs of every stand-in.
@@ -31,6 +35,8 @@ It is made for two things: **testing apps** without a car, and **exploring what 
 | Sideloaded apps | The compact view | The driver display's app menu |
 |---|---|---|
 | ![Two sideloaded apps in the unit](docs/img/apps.png) | ![The compact view](docs/img/panel-compact.png) | ![The driver display with its menu open](docs/img/driver-display.png) |
+
+![The head-up display's picture in the panel, following the car's speed](docs/img/panel-hud.png)
 
 Everything it shows is **PC** evidence: what the unit's software does on this machine, not what a car does. An app
 that runs here can still fail in a car: [`docs/status.md`](docs/status.md) says what differs.
@@ -99,8 +105,8 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 |---|---|---|
 | The machine | the main board for QEMU: memory, eMMC, hard disk, display unit, Ethernet, USB, sound, touch link | `machine/` (C) |
 | Graphics | the unit's OpenGL ES calls run on the PC's | `machine/ihu_gl.h`, `ihu_gles.h` |
-| The car | stand-ins for the vehicle processor (speed, night, doors, clock) and the car's modem (position, Wi-Fi) | `machine/ihu_sub*.h`, `tool/src/vcm.rs`, `drive.rs`, `car.rs` |
-| The driver display | what the unit sends it as texts and as video; drawn in the display's real look from its own assets | `tool/src/dim.rs`, `dim/` (`./ihu-dim`) |
+| The car | stand-ins for the vehicle processor (speed, night, doors, clock, the car configuration) and the car's modem (position, Wi-Fi) | `machine/ihu_sub*.h`, `tool/src/vcm.rs`, `drive.rs`, `car.rs`, `carconf.rs` |
+| The driver display | what the unit sends it as texts and as video; drawn in the display's real look from its own assets, the head-up display's picture too | `tool/src/dim.rs`, `dim/` (`./ihu-dim`) |
 | The tool | one program for all of it: run, check, sideload, disks, USB sticks, console, panel, MCP server | `./ihu`, `tool/` (Rust) |
 
 ## The documents
@@ -128,8 +134,8 @@ ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https:
 ## State
 
 One board (IHU 3.2), one dump, one author's PC. It was never started from another unit's dump, and nothing here was
-compared with a car. Not modelled: Bluetooth, the tuner, cameras, phones on USB (so no CarPlay or Android Auto by
-cable); the navigation's own map is not drawn. `docs/status.md` says what was tried.
+compared with a car. Not modelled: phones (the Bluetooth chip answers, but there is no radio, and no CarPlay or
+Android Auto by cable), the tuner, cameras; the navigation's own map is not drawn. `docs/status.md` says what was tried.
 
 If you have an IHU 3.2 dump and try it, an issue with what happened is the most useful thing you can send: a second
 dump is the test it needs most. Never attach a dump, a log of your unit or anything from `units/` to an issue.

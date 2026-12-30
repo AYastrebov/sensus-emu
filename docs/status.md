@@ -4,16 +4,16 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 83 in `tool/` and 10 in `dim/`,
-`./ihu tone` 4 of 4 and `./ihu wifi`: on Linux, 2026-12-30, with the changes made for the Mac in. On a Mac the two checks and the tests passed
-before the last merge (80 tests there); `tone` and `wifi` were not run there.
-With the Bluetooth chip in, 2026-12-30, on a Mac and on Linux: `./ihu check` 55 of 55 (one processor, and four) and the 83 tests of `tool/`. On Linux also `./ihu wifi`, and a start in 31 to 34 s after `machine/pgo.sh` (30 to 31 s before the chip).
+Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 55 of 55 (with one processor and with four), `cargo test` 86 in `tool/`
+and 11 in `dim/`, `./ihu tone` 4 of 4, `./ihu wifi` connected, and `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
+older than the last changes to the machine).
+On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and four) and 83 tests of `tool/`; `tone` and `wifi` were not run there.
 
 ## The unit itself
 
 | Area | Works | Missing or unsure |
 |---|---|---|
-| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen once, cause unknown) |
+| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown) |
 | Screen and touch | home screen, apps view, top view, settings, keyboard; taps and swipes | one home tile says "Navigation not available" |
 | Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC | `notes/gles-gaps.md`: limits and formats are the PC's (an app can pass here and fail in a car); the back buffer keeps its content after a swap, a unit's does not; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
 | Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
@@ -82,7 +82,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 
 | What | State |
 |---|---|
-| The public copy (`pub/export.sh`) | 96 files, the leak scan passes; not committed, not pushed |
+| The public copy (`pub/export.sh`) | 119 files, the leak scan passes; on GitHub as AYastrebov/sensus-emu, private; its build job has not run there |
 | A copy of it built from nothing (new QEMU clone, set-up, build, import of the one dump, both crates' tests) | **PC**, 2026-12-29, in a temp folder on the author's PC: `./ihu check` 54 of 54 with the two libraries named, 54 of 54 with stand-ins, 53 of 54 with neither |
 | `./ihu-dim import` | the one set of display update files: both libraries byte for byte as the earlier tools made them |
 | Another PC, another dump, another display's files | never tried |
