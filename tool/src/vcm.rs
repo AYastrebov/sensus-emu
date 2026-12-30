@@ -467,6 +467,8 @@ struct Vcm {
     told_dropped: u64,
     /// the way out of `network = "filtered"`; None: nothing leaves this PC
     gate: Option<crate::gate::Gate>,
+    /// the run's folder
+    dir: PathBuf,
     /// IHU_GATELOG: a line for every frame that goes out or comes back
     gate_log: bool,
     /// with a way out: when we last told the unit that the modem is its gateway, and whether it has agreed
@@ -493,6 +495,47 @@ impl Vcm {
     fn say(&mut self, text: &str) {
         let _ = writeln!(self.log, "{:8.2} {text}", self.t0.elapsed().as_secs_f64());
         let _ = self.log.flush();
+    }
+    /// a name the unit asked for and got no address of: once each into a file, for `ihu internet` and the panel
+    fn asked(&mut self, name: &str) {
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+        if plain && self.seen.len() < 5000 && self.seen.insert(format!("asked{name}")) {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::gate::asked_file(&self.dir)) {
+                let _ = writeln!(f, "{name}");
+            }
+        }
+    }
+    /// The way out to these names, or none; also while the unit runs.
+    fn internet(&mut self, allow: Option<Vec<String>>) -> Result<(), String> {
+        let done = match (allow, &mut self.gate) {
+            (None, _) => {
+                self.gate = None;
+                Ok("off".to_string())
+            }
+            (Some(a), Some(g)) if g.fd().is_some() => {
+                let text = format!("on {}", a.join(" "));
+                g.allow(a);
+                Ok(text)
+            }
+            (Some(a), _) => {
+                self.gate = None;
+                let text = format!("on {}", a.join(" "));
+                crate::gate::Gate::start(a, self.unit_ip, VCM_IP, VCM_MAC).map(|g| {
+                    self.gate = Some(g);
+                    text
+                })
+            }
+        };
+        match &self.gate {
+            Some(g) => {
+                let text = format!("filtered: the unit may reach, by TCP, the names on the list and no other: {}", g.list());
+                self.say(&text);
+            }
+            None => self.say("no way out: nothing of the unit's leaves this PC"),
+        }
+        let state = done.as_ref().map_or_else(|e| format!("off: {e}"), String::clone);
+        let _ = std::fs::write(crate::gate::state_file(&self.dir), state);
+        done.map(|_| ())
     }
     fn once(&mut self, key: String, text: &str) {
         if self.seen.insert(key) {
@@ -788,6 +831,9 @@ impl Vcm {
             } else if dport == 53 && self.gate.is_some() {
                 let mut notes = vec![];
                 let reply = self.gate.as_mut().and_then(|g| g.ask(data, sport, &mut notes));
+                if reply.as_ref().is_some_and(|r| r[3] & 15 == 3) {
+                    self.asked(&dns_name(data));
+                }
                 self.notes(notes);
                 if let Some(r) = reply {
                     self.dns_answer(sport, &r);
@@ -795,6 +841,7 @@ impl Vcm {
             } else if dport == 53 {
                 let name = dns_name(data);
                 self.once(format!("dns{name}"), &format!("DNS: the unit asks for {name} (not answered)"));
+                self.asked(&name);
             } else {
                 self.once(
                     format!("udp{}{dport}", ip(&dip)),
@@ -895,17 +942,13 @@ pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::
         console: crate::console::Console::new(log.parent().unwrap_or(Path::new("."))),
         dropped: std::cell::Cell::new(0),
         told_dropped: 0,
+        dir: log.parent().unwrap_or(Path::new(".")).to_path_buf(),
         gate: None,
         gate_log: std::env::var_os("IHU_GATELOG").is_some(),
         route_asked: 0.0,
         route_in: false,
     };
-    if let Some(allow) = allow {
-        let dir = log.parent().unwrap_or(Path::new("."));
-        let gate = crate::gate::Gate::start(dir, allow, v.unit_ip, VCM_IP, VCM_MAC)?;
-        v.say(&format!("filtered: the unit may reach, by TCP, the names on the list and no other: {}", gate.list()));
-        v.gate = Some(gate);
-    }
+    v.internet(allow)?;
     let _ = std::fs::remove_file(&v.dim_ask);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -934,6 +977,15 @@ pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::
                 let text = std::fs::read_to_string(&taken).unwrap_or_default();
                 let _ = std::fs::remove_file(&taken);
                 v.dim.queue.extend(text.lines().map(unhex).filter(|m| !m.is_empty()));
+            }
+            // the way out switched on or off, or other names (`ihu internet`, the panel)
+            let (wish, taken) = (crate::gate::wish_file(&v.dir), v.dir.join("internet.taken"));
+            if std::fs::rename(&wish, &taken).is_ok() {
+                let text = std::fs::read_to_string(&taken).unwrap_or_default();
+                let _ = std::fs::remove_file(&taken);
+                if let Some(Err(e)) = crate::gate::wished(&text).map(|a| v.internet(a)) {
+                    v.say(&format!("error: {e}"));
+                }
             }
             v.console.take();
             let (peer_mac, peer) = (v.unit_mac, v.unit_ip);
@@ -1157,6 +1209,7 @@ mod tests {
             console: crate::console::Console::new(&dir),
             dropped: std::cell::Cell::new(0),
             told_dropped: 0,
+            dir: dir.clone(),
             gate: None,
             gate_log: false,
             route_asked: 0.0,

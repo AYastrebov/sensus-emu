@@ -59,7 +59,7 @@ tap it away.
   layout; "In a window" opens the display at full size.
 - **Tabs**, each in titled groups: Unit (which dump, import, the driver display's files, processors, window, sound), Network and car (network
   mode, allowed names, position, route; and while the unit runs: night, dimmer, car mode, doors, tyres, range, any
-  message), Disks, Apps (sideload, the installed apps each with Remove, USB stick, console), Tools (the checks, what
+  message), Disks, Apps (sideload, internet for apps, the installed apps each with Remove, USB stick, console), Tools (the checks, what
   is logged), Log (the panel's output, driver display, modem, debug port, console, the boot log, with a filter word).
 - **File… and Folder…** beside a path open the desktop's chooser (`zenity` on Linux); a path can always be typed.
 - **Compact view** (the button beside Start, or `./ihu panel compact`): only the screen, Start/Stop, the gesture
@@ -187,14 +187,19 @@ in `ihu.toml`):
 | Mode | The unit reaches |
 |---|---|
 | `vcm` (default) | the modem and display stand-ins only. Nothing leaves the PC |
-| `filtered` | also, by TCP, the names in `allow` (and names below them), through `passt` (Linux only). Every other name is refused and logged in `vcm.txt`; the home network and this PC are never reachable |
+| `filtered` | also, by TCP, the names in `allow` (and names below them), through `passt`, or through QEMU's own user network where that is not installed (a Mac). Every other name is refused and logged in `vcm.txt`; the home network and this PC are never reachable |
 | `open` | the internet |
 | `closed`, `none` | QEMU's own closed network; no cable |
 
 **`open` is a decision for each run, by the person whose dump it is.** The unit boots a real car's dump: its own programs would contact
-Volvo's servers as a second copy of that car. `filtered` is the mode for testing an app's internet use:
+Volvo's servers as a second copy of that car. `filtered` is the mode for testing an app's internet use.
+
+In the panel: tab Apps, "Internet for apps". Switch it on, open your app, and what it asks for in vain is listed there
+with an Allow button. The switch and the names work at once in a running unit, and for Try. The same by command:
 
 ```sh
+./ihu internet on "example.org api.example.net"   # the running unit, at once; off: nothing leaves this PC
+./ihu internet                 # what is so, and which names were asked for and refused
 ./ihu try path/to/your-app 600 --net filtered
 ./ihu run 600 --net filtered --allow "example.org api.example.net"
 ./ihu wifi                     # ticks Wi-Fi in the unit's settings and connects to the stand-in's network: PASS, 3 min

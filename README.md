@@ -116,7 +116,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 ## What the PC needs
 
 A Mac: [`docs/macos.md`](docs/macos.md). Otherwise Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
-and `mtools`. For single features: `passt` (filtered internet), PipeWire (sound on the PC),
+and `mtools`. For single features: PipeWire (sound on the PC),
 ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https://github.com/AYastrebov/sensus-kit)
 (the console agent and the test programs). Apps also need two libraries that are not included: `libs/README.md`.
 `./ihu doctor` names what is missing.

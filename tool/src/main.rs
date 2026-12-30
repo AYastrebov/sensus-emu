@@ -71,6 +71,9 @@ ihu: the emulated Sensus head unit
   ihu speed KMH                 the car's speed, now, in the running unit: it gains or loses speed as a car does
                                 and drives along its route (--route FILE at the start: a GPX track, or lines of
                                 \"latitude, longitude\"; none: a round of 2 km through the set position). 0 stops it
+  ihu internet on [NAMES]       the running unit's apps may reach these names by TCP, and no other (none: allow of
+                                ihu.toml); at once. off: nothing leaves this PC. Alone: what is so, and which names
+                                were asked for and refused
   ihu import DUMP               make a unit from the eMMC dump of your own head unit: a file, or the folder that
                                 ihu-dump wrote (parts and manifest.txt). The dump is read, never written.
                                 --name NAME (default: unit), --image A|B|C, --copy, --replace
@@ -433,6 +436,32 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
                 return err(format!("no unit is running with its logs in {}", o.display()));
             }
             std::fs::write(drive::speed_file(&o), format!("{kmh}\n")).map_err(|e| e.to_string())?;
+        }
+        "internet" => {
+            let o = out("out");
+            if qemu::alive(&o).is_none() {
+                return err(format!("no unit is running with its logs in {} (for the next start: network and allow in ihu.toml, or --net filtered)", o.display()));
+            }
+            let Ok(now) = std::fs::read_to_string(gate::state_file(&o)) else {
+                return err("this unit runs without the modem stand-in (--net vcm or filtered), which is what lets apps out");
+            };
+            match a.rest.first().map(String::as_str) {
+                None => {
+                    println!("{now}");
+                    let allow = gate::wished(&now).flatten().unwrap_or_default();
+                    for n in std::fs::read_to_string(gate::asked_file(&o)).unwrap_or_default().lines().filter(|n| !gate::allowed(&allow, n)) {
+                        println!("asked for, not allowed: {n}{}", if gate::makers(n) { "  (the car's maker: the unit's own programs)" } else { "" });
+                    }
+                }
+                Some("off") => gate::wish(&o, None)?,
+                Some("on") => {
+                    let given = if a.rest.len() > 1 { a.rest[1..].join(" ") } else { a.set.allow.clone() };
+                    let list = given.split_whitespace().map(gate::host).collect::<Result<Vec<_>, _>>()?;
+                    gate::wish(&o, Some(&list))?;
+                    println!("the unit's apps may reach: {}", if list.is_empty() { "no name".to_string() } else { list.join(", ") });
+                }
+                _ => return err("internet takes on [NAMES], off, or nothing (what is so, and what was asked for)"),
+            }
         }
         "import" => {
             let source = absolute(PathBuf::from(a.rest.first().ok_or("import takes the dump: a file, or the folder that ihu-dump wrote")?));

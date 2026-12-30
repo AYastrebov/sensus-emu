@@ -4,7 +4,7 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 82 in `tool/` and 10 in `dim/`,
+Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 83 in `tool/` and 10 in `dim/`,
 `./ihu tone` 4 of 4 and `./ihu wifi`: on Linux, 2026-12-30, with the changes made for the Mac in. On a Mac the two checks and the tests passed
 before the last merge (80 tests there); `tone` and `wifi` were not run there.
 
@@ -70,7 +70,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 | System | State |
 |---|---|
 | Linux (Fedora 45, x86-64) | everything on this page; home screen in about 30 s after `machine/pgo.sh`, 35 s without |
-| macOS (27.3, Apple M2 Max) | `./ihu check` 54 of 54 with one and with four processors, drawn through Metal by ANGLE; home screen in 33 s after `machine/pgo.sh` (39 to 42 s with four processors); an app sideloaded and opened; the driver display; panel and MCP server start. Open: a click in QEMU's own window, sound by ear, `--net filtered` (needs `passt`, Linux only). `docs/macos.md` |
+| macOS (27.3, Apple M2 Max) | `./ihu check` 54 of 54 with one and with four processors, drawn through Metal by ANGLE; home screen in 33 s after `machine/pgo.sh` (39 to 42 s with four processors); an app sideloaded and opened, and its internet test passed in `filtered`; the driver display; panel and MCP server start. Open: a click in QEMU's own window, sound by ear. `docs/macos.md` |
 | Windows | not looked at |
 
 ## Distribution

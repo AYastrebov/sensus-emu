@@ -68,7 +68,7 @@ on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
 | `./ihu check`, and with `--smp 4` | 54 PASS each |
 | eight starts with `--smp 4`, two at a time | all reached `WinMain End`, in 51 to 56 s; four more after `pgo.sh`, one at a time: 39 to 42 s |
 | `./ihu bench` on an M2 Max | `WinMain End` after 32.5 and 34.3 s with `pgo.sh`; 45 to 46 s before that and `qemu-lookup.patch` (Linux: about 33 s with `pgo.sh`, 40 s without, on another PC) |
-| `cargo test --release` in `tool/` and `dim/` | 82 and 10 passed |
+| `cargo test --release` in `tool/` and `dim/` | 83 and 10 passed |
 | `./ihu try` with Stopwatch 0.1.7-beta | installed, opened, first frame, picture right |
 | `./ihu run --window` | opens at 384x512 points, 768x1024 pixels on a Retina screen; the picture is right |
 | the panel's screen, measured from outside it (2026-12-30) | a tap's first change 205 to 240 ms after the press, 15 to 18 pictures while a tile opens; about 25 a second in a swipe. Before: one picture a second, and a swipe sent at its end |
@@ -81,8 +81,9 @@ on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
    about real ones: Cocoa takes a click after it has seen the pointer enter the window. `./ihu tap` works.
 2. **Sound.** `--sound on` starts with CoreAudio and reports nothing wrong; nobody listened, and `./ihu tone` was not
    run (it needs sensus-kit, sensus-ihu, clang and lld).
-3. **Filtered internet.** `passt` is a Linux program: `--net filtered` answers with an error. A replacement has to
-   carry TCP for the gate in `tool/src/gate.rs`. Not designed.
+3. **Filtered internet** works without `passt`, a Linux program: a second QEMU without a machine carries the packets
+   (`tool/src/gate.rs`). Tried with the Slint showcase's internet test: refused, then both sites reached after their
+   names were allowed in the running unit. Long downloads were not tried.
 4. **Not tried**: the panel's Start and file buttons, `ihu-dim window`, USB sticks, `ihu cmd` and `console`, 3D apps.
 5. **Speed.** What is left at the top is the search for the next block of translated code (`helper_lookup_tb_ptr`) and
    reading each finished picture back from Metal (about 7 % of the processor's thread). Tried, no gain: keeping
