@@ -945,6 +945,47 @@ static void gl_flip(GlCall *c, uint32_t handle)
 }
 
 /*
+ * After a swap the unit's back buffer holds nothing a program may count on
+ * (EGL_BUFFER_DESTROYED is what it is told); the PC's would still hold the
+ * last picture, and a program that draws only what changed would look right
+ * here alone. So the colours are wiped, in a colour that is seen.
+ */
+static void gl_back_gone(void)
+{
+    GLint fb = 0;
+    GLfloat was[4];
+    GLboolean mask[4], scissor, discard;
+
+    if (!host.strict) {
+        return;
+    }
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, was);
+    glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    scissor = glIsEnabled(GL_SCISSOR_TEST);
+    discard = glIsEnabled(GL_RASTERIZER_DISCARD);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    if (scissor) {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    if (discard) {
+        glDisable(GL_RASTERIZER_DISCARD);
+    }
+    glColorMask(1, 1, 1, 1);
+    glClearColor(1, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(was[0], was[1], was[2], was[3]);
+    glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (discard) {
+        glEnable(GL_RASTERIZER_DISCARD);
+    }
+    if (scissor) {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb);
+}
+
+/*
  * The finished picture of the surface that is current on the PC, into the
  * window's back buffer. The program's own settings for reading pixels are
  * not ours: every one that differs from what we need is set for the read
@@ -1102,6 +1143,7 @@ static void egl_SwapBuffers(GlCall *c)
         }
     }
     gl_readback(c, s, handle);
+    gl_back_gone();
     va = s->buf[s->back];
     if (!va || !cpu_translate_for_debug(c->cs, va, &tr)) {
         return;

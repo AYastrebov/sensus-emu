@@ -35,6 +35,8 @@ static void sub_reply(unsigned cmd, const uint8_t *d, unsigned n)
  * (0 to 4 are taken, 4 behaves as driving; 0x0d, the first guess, is
  * ignored by VehicleFunction: notes/subcpu-car-state.md), car mode, EEL,
  * EPL. A message 8585 from the file of IHU_SUBSEND changes it. */
+static void sub_odometer_asked(void);
+static bool sub_off;       /* the unit has said its last word before power-off */
 static uint8_t sub_state[10] = { 1, 1, 1, 1, 4, 0, 0, 0, 0, 0 };
 
 static void sub_command(const uint8_t *p, unsigned n)
@@ -70,6 +72,21 @@ static void sub_command(const uint8_t *p, unsigned n)
     /* What programs asked again and again, or waited their time out for
      * (notes/subcpu-repeats.md; the sizes and checks are read, the values
      * are the code's own defaults or a guess). */
+    /*
+     * The unit's shutdown (notes/shutdown.md). The car orders it with 8185;
+     * the unit tells its programs to save, and waits for this one answer
+     * before it lets them end. 8106 is its last word: after it the unit
+     * drops its power pin (ihu_h2.c, io_write).
+     */
+    case 0x8103:
+        sub_reply(0x8183, zero, 0);
+        break;
+    case 0x8106:
+        sub_off = true;
+        break;
+    case 0x9704:            /* TEL: the odometer, for a service call */
+        sub_odometer_asked();
+        break;
     case 0x9609: {          /* Navi: a car value, s16 of 0 to 900; 11 asks */
         static const uint8_t d[2] = { 0xc2, 0x01 };
 

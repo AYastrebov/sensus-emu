@@ -108,8 +108,15 @@ pub struct Settings {
     /// values of the car configuration other than the unit's own car has, "PARAMETER=VALUE ..." ("158=4": a
     /// head-up display); needs `ihu carconfig read` once
     pub car_config: String,
+    /// km the car has driven when the unit starts; the odometer counts on from there while the car drives
+    pub odometer: u32,
+    /// l/100 km the car uses while it drives (the trip computer's fuel counters)
+    pub fuel_use: f64,
     /// drawing on the PC's OpenGL; off: the unit's start stops early (for comparison)
     pub graphics: bool,
+    /// the graphics answer and refuse as the unit's chip does (texture sizes, formats, samples, GLSL version; the
+    /// back buffer is wiped after each frame); off: as the PC's OpenGL does, which takes more
+    pub unit_limits: bool,
     /// the SATA disk (hdd.img, its writes forgotten); off: a unit without one
     pub hard_disk: bool,
     /// another hard disk file than hdd.img; empty: hdd.img
@@ -146,7 +153,10 @@ impl Default for Settings {
             route: String::new(),
             clock_after: 60,
             car_config: String::new(),
+            odometer: 0,
+            fuel_use: 7.0,
             graphics: true,
+            unit_limits: true,
             hard_disk: true,
             disk: String::new(),
             disk_is_dump: false,
@@ -180,6 +190,12 @@ impl Settings {
     /// what the machine cannot run with, said before it starts
     pub fn validate(&self) -> Res<()> {
         crate::carconf::pairs(&self.car_config)?;
+        if self.odometer > 999_999 {
+            return err("odometer: 0 to 999999 km");
+        }
+        if !(0.0..=50.0).contains(&self.fuel_use) {
+            return err("fuel_use: 0 to 50 l/100 km");
+        }
         if self.processors != 1 && self.processors != 4 {
             return err(format!("processors = {}: the unit has 1 (the default here) or 4", self.processors));
         }

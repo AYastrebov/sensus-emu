@@ -192,6 +192,7 @@ export component Panel inherits Window {
     in-out property <string> longitude;
     in-out property <int> clock-after;
     in-out property <bool> graphics;
+    in-out property <bool> unit-limits;
     in-out property <bool> hard-disk;
     in-out property <string> car-config;        // the car configuration's changed values ("158=4": a head-up display)
     in-out property <bool> keep-on;
@@ -880,6 +881,11 @@ export component Panel inherits Window {
                         hint: "Off draws nothing and the start stops early: for comparison only.";
                         Switch { checked <=> root.graphics; toggled => { root.changed(); } }
                     }
+                    Row {
+                        label: "The unit's graphics limits";
+                        hint: "Refuses what the unit's chip refuses, so that an app cannot pass here and fail in a car. Off: the PC's limits.";
+                        Switch { checked <=> root.unit-limits; toggled => { root.changed(); } }
+                    }
                 }
             }
 
@@ -1211,8 +1217,10 @@ export component Panel inherits Window {
                     note: root.busy ? "one is running: see the Log tab" : "each starts a unit of its own, beside yours";
                     note-color: root.busy ? Look.warn : Look.dim;
                     Row { label: "Doctor"; hint: "What is missing or does not fit together. A second."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("doctor"); } } }
-                    Row { label: "Check"; hint: "The unit's start, its links and its stand-ins: 54 points, 2 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("check"); } } }
+                    Row { label: "Check"; hint: "The unit's start, its links and its stand-ins: 56 points, 2 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("check"); } } }
                     Row { label: "Wi-Fi"; hint: "Ticks Wi-Fi in the unit's settings and connects to the stand-in's network. 3 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("wifi"); } } }
+                    Row { label: "Switch off"; hint: "The running unit is switched off as the car does it: it saves, ends in order and the machine ends. 20 seconds."; Button { text: "Run"; width: 90px; enabled: root.running && !root.busy; clicked => { root.tool("off"); } } }
+                    Row { label: "Graphics limits"; hint: "A program in the unit asks for the limits and tries what the unit's chip refuses. 2 minutes."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("limits"); } } }
                     Row { label: "Sound test"; hint: "A program in the unit plays a tone; what comes out is compared."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("tone"); } } }
                     Row { label: "Timing"; hint: "How long the start takes, three times."; Button { text: "Run"; width: 90px; enabled: !root.busy; clicked => { root.tool("bench"); } } }
                 }

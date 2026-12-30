@@ -7,6 +7,7 @@
  * Addresses are the R-Car H2's, read in the image's kernel.
  */
 #include "qemu/osdep.h"
+#include "system/runstate.h"
 #include "exec/cputlb.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
@@ -47,6 +48,7 @@
 typedef struct IhuState {
     MemoryRegion io, exbus, icram;
     GHashTable *regs;       /* address -> last value written */
+    bool power_let_go;          /* the kernel has begun to switch the unit off */
     GHashTable *seen;       /* address -> times logged */
     CharFrontend chr[NSER];
     qemu_irq spi[NUM_SPI];
@@ -1071,6 +1073,24 @@ static void io_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     }
     ihu_reg_put(a, val);
     io_log(a, "w", val, size);
+    /*
+     * The unit lets go of its own power: the kernel sets bit 15 at
+     * e6150990 and then takes pin 12 of GPIO4 down (notes/shutdown.md).
+     * After an orderly shutdown the car leaves it off, and the machine
+     * ends; otherwise it was a restart, and the car powers it again.
+     */
+    if (a == 0xe6150990 && (val & 0x8000)) {
+        ihu.power_let_go = true;
+    } else if (a == 0xe6054008 && ihu.power_let_go && !(val & 0x1000)) {
+        ihu.power_let_go = false;
+        if (sub_off) {
+            info_report("ihu: the unit has shut down and switched itself off");
+            qemu_system_shutdown_request(SHUTDOWN_CAUSE_GUEST_SHUTDOWN);
+        } else {
+            info_report("ihu: the unit switched itself off without a shutdown: started again");
+            qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+        }
+    }
     if (a >= 0xe6180040 && a < 0xe6180400) {
         /* SYSC power domains: PWRSR shows what PWRONCR/PWROFFCR asked for */
         hwaddr d = a & ~0x3fu;

@@ -46,7 +46,7 @@ fn path(p: &Path) -> String {
 /// the machine itself; a value inherited from the shell is not passed on: IHU_HDD from there once made the machine
 /// write a disk file that no lock and no "never written" of ours knew about. (The machine's other IHU_* variables,
 /// its extra logs, have no setting and still pass.)
-const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_SUBSTART", "IHU_CARBLOCK", "IHU_DIM", "IHU_SCREEN", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
+const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_SUBSTART", "IHU_CARBLOCK", "IHU_ODOMETER", "IHU_FUEL", "IHU_DIM", "IHU_SCREEN", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_GLLIMITS", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
 
 /// the machines of this process: (process number, folder of logs), for the end by a signal
 static RUNNING: std::sync::Mutex<Vec<(u32, PathBuf)>> = std::sync::Mutex::new(Vec::new());
@@ -241,6 +241,8 @@ impl Machine {
         c.env("IHU_SPEED", crate::drive::now_file(o));
         // what the car says besides (ihu car ...): the machine sends each line of this file once
         c.env("IHU_SUBSEND", crate::car::file(o));
+        c.env("IHU_ODOMETER", set.odometer.to_string());
+        c.env("IHU_FUEL", ((set.fuel_use * 10.0).round() as u32).to_string());
         // what the car has, where it shall differ from the unit's own car: sent at the start, as the whole block
         let begin = o.join("car.start");
         let _ = std::fs::remove_file(&begin);
@@ -305,6 +307,9 @@ impl Machine {
         c.env("IHU_TIME", set.clock_after.to_string());
         if !set.graphics {
             c.env("IHU_GL", "off");
+        }
+        if !set.unit_limits {
+            c.env("IHU_GLLIMITS", "pc");
         }
         for (on, name) in [(set.log_vehicle, "IHU_SUBLOG"), (set.log_ethernet, "IHU_ETHLOG"), (set.log_disk, "IHU_HDDLOG")] {
             if on {

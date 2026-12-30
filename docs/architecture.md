@@ -43,7 +43,7 @@ applies eight small patches to QEMU itself. Each file's head comment says what t
 | `ihu_du.h` | the display unit: planes to two QEMU screens (768x1024 centre, 640x480 for the driver display) | repaints only on a new frame |
 | `ihu_lvs.h` | the serial link to the centre display: where touches come from | `notes/lvs-link.md` |
 | `ihu_bt.h` | the Bluetooth chip on a serial port: healthy, and no phone near | `notes/bluetooth.md` |
-| `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors) | `notes/subcpu-*.md`, `notes/car-config.md` |
+| `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors, trip counters, odometer), the shutdown | `notes/subcpu-*.md`, `notes/car-config.md` |
 | `ihu_sata.h` | the SATA controller and one ATA disk | the unit sets an ATA password; it is kept and checked |
 | `ihu_eth.h` | Ethernet: controller, PHY, and the switch chip the unit sets up over I2C | frames go to the tool through a socket |
 | `ihu_usb.h` | three USB hosts (QEMU's EHCI and OHCI behind the chip's bridge) | a stick on the first |
@@ -138,6 +138,7 @@ Each note is the reading of the unit's code for one link, with what a run confir
 | Note | Link |
 |---|---|
 | `subcpu-link.md`, `subcpu-start.md`, `subcpu-messages.md`, `subcpu-car-state.md`, `subcpu-repeats.md` | the vehicle processor: framing, the start chain, speed and gear, night/mode/doors/tyres, requests the unit repeats |
+| `car-values.md`, `shutdown.md` | what a driven car counts (odometer, low fuel, the trip computer's counters) and what it does not send (fuel level, outside temperature); the shutdown the car orders, step by step |
 | `ihu32-messages.md` | another author's list of 224 vehicle-processor messages from a car, compared with ours |
 | `lvs-link.md` | the centre display's serial link (touch) |
 | `vcm-link.md`, `vcm-route.md` | the modem: message layout, position, Wi-Fi; how the unit gets its default route |

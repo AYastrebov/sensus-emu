@@ -77,6 +77,7 @@ pub fn check(mut set: Settings, out: &Path) -> Res<u32> {
     // 60 s, the car standing. With other settings a FAIL would say nothing about the machine.
     let usual = Settings::default();
     (set.network, set.hard_disk, set.graphics, set.clock_after) = (usual.network, true, true, usual.clock_after);
+    set.unit_limits = true;
     (set.disk, set.disk_is_dump, set.speed, set.route) = (String::new(), false, 0.0, String::new());
     set.car_config.clear();
     let unit_name = set.unit.clone();
@@ -122,6 +123,8 @@ pub fn check(mut set: Settings, out: &Path) -> Res<u32> {
     line(commands > 40, "the Bluetooth stack has set up its chip (io.txt)", "the Bluetooth stack has not set up its chip: the phone's tiles stay at \"Loading...\" (io.txt)");
     let complaints = io.lines().filter(|l| l.contains("ihu-gl") && !l.contains("compiled for the PowerVR chip") && !l.contains("format 0x8c02")).count();
     line(complaints == 0, "no complaint from the graphics stand-in", "the graphics stand-in complains (io.txt)");
+    let beyond = io.lines().filter(|l| l.contains("ihu-strict")).count();
+    line(beyond == 0, "the unit's own programs stay within the unit's graphics limits", "the unit's own programs ask for more than the unit's graphics limits: the limits are wrong (io.txt, ihu-strict)");
     let acks = std::fs::read_to_string(out.join("vcm.txt")).map(|t| t.lines().filter(|l| l.contains("operation 0902 ack")).count()).unwrap_or(0);
     line(acks > 20, "the unit takes the position from the VCM stand-in (vcm.txt)", "the unit does not acknowledge the VCM stand-in's position (vcm.txt)");
     let dim = std::fs::read_to_string(out.join("dim.txt")).unwrap_or_default();
@@ -314,12 +317,145 @@ pub fn try_app(mut set: Settings, given: &Path, out: &Path, seconds: u64) -> Res
     }
     m.stop();
     let h = qemu::health(out);
+    // what the unit's chip would have refused: the app passes here only as far as these lines say
+    let refused = beyond_the_unit(out);
+    if !refused.is_empty() {
+        eprintln!("the unit's graphics would refuse ({}):", refused.len());
+        for l in &refused {
+            eprintln!("  {l}");
+        }
+    }
     eprintln!("{h}\nlogs: {}", out.display());
     if pid.is_none() {
         // the tile was tapped, but no line of the app's process came: it did not start in the time there was
         eprintln!("the app's process was not seen: it did not start (more time: ihu try APP SECONDS)");
     }
-    Ok((!opened || faults > 0 || pid.is_none()) as i32)
+    Ok((!opened || faults > 0 || pid.is_none() || !refused.is_empty()) as i32)
+}
+
+/// The steps of a shutdown in the unit's log, in their order (notes/shutdown.md): what it is, the line's words.
+const OFF_STEPS: &[(&str, &str)] = &[
+    ("the unit takes the car's order", "UserInterface::ShutdownStart"),
+    ("it asks its programs to save", "C:8103"),
+    ("it has the vehicle processor's answer", "RecvCmd[8183]"),
+    ("its programs have saved", "FinishBackupData"),
+    ("it says its last word to the car", "C:8106"),
+    ("it ends in order, not by its time-out", "HUShutdown Fin - Normal End"),
+    ("it switches itself off", "NSystem::PowerOff"),
+];
+
+/// Which steps of a shutdown the log has, each after the one before it.
+pub fn off_steps(log: &[u8]) -> Vec<bool> {
+    let mut at = 0;
+    OFF_STEPS
+        .iter()
+        .map(|(_, words)| match log[at..].windows(words.len()).position(|w| w == words.as_bytes()) {
+            Some(i) => {
+                at += i + words.len();
+                true
+            }
+            None => false,
+        })
+        .collect()
+}
+
+/// Switch the running unit off as the car does: the vehicle processor's order 8185 with reason 0. The unit
+/// saves, ends its programs and lets go of its power; the machine ends then by itself. True: every step was seen
+/// and the machine is gone.
+pub fn off(out: &Path) -> Res<bool> {
+    if qemu::alive(out).is_none() {
+        return err(format!("no unit is running with its logs in {}", out.display()));
+    }
+    let log = out.join("ser0.txt");
+    let before = std::fs::metadata(&log).map(|m| m.len() as usize).unwrap_or(0);
+    crate::car::say(out, &vec![0x81, 0x85, 0x00])?;
+    eprintln!("the car's order to shut down is sent; the unit has 40 s by its own rule");
+    let t = std::time::Instant::now();
+    while qemu::alive(out).is_some() && t.elapsed().as_secs() < 90 {
+        sleep(0.5);
+    }
+    let gone = qemu::alive(out).is_none();
+    let d = std::fs::read(&log).unwrap_or_default();
+    let seen = off_steps(&d[before.min(d.len())..]);
+    let mut ok = true;
+    for ((text, _), s) in OFF_STEPS.iter().zip(&seen) {
+        println!("{} {text}", if *s { "PASS" } else { "FAIL" });
+        ok &= *s;
+    }
+    println!("{} the machine ended by itself, {:.0} s after the order", if gone { "PASS" } else { "FAIL" }, t.elapsed().as_secs_f64());
+    if !gone {
+        eprintln!("the unit is still running: ihu stop ends it");
+    }
+    Ok(ok && gone)
+}
+
+/// The lines in which the graphics stand-in refused something as the unit's chip would (machine/ihu_gles.h).
+pub fn beyond_the_unit(out: &Path) -> Vec<String> {
+    let io = std::fs::read_to_string(out.join("io.txt")).unwrap_or_default();
+    io.lines().filter_map(|l| l.split_once("ihu-strict: ")).map(|(_, what)| what.to_string()).collect()
+}
+
+/// What test/limits' program wrote, as name and value.
+pub fn limits_said(text: &str) -> std::collections::BTreeMap<String, u64> {
+    text.lines().filter_map(|l| l.trim().split_once(' ')).filter_map(|(k, v)| Some((k.to_string(), v.trim().parse().ok()?))).collect()
+}
+
+/// The graphics limits test: test/limits' program asks the unit's OpenGL ES for its limits and tries what the
+/// unit's chip refuses. With the unit's limits on, every answer must be the unit's; with them off (--pc-limits)
+/// the lines show what the PC takes, and the result says how many differ. About 100 s.
+pub fn limits(set: Settings, keep: &Path, wait: u64) -> Res<bool> {
+    let exe = conf::root().join("test/limits/build/limits.exe");
+    if !exe.exists() {
+        return err(format!("no {} (test/limits/build.sh makes it; it needs clang, lld and the kit's SDK)", exe.display()));
+    }
+    let as_unit = set.unit_limits;
+    std::fs::create_dir_all(keep).map_err(|e| e.to_string())?;
+    let app = "\\HDD3\\Qt\\0x000000B6\\app\\";
+    let said = cmd(set, keep, &[format!("{app}limits.exe"), format!("type {app}limits.txt")], &[exe.to_string_lossy().into_owned()], wait)?;
+    let got = limits_said(&said);
+    if !said.contains("done") {
+        print!("{said}");
+        return err("the program did not come to its end");
+    }
+    // name, the unit's answer, what it means
+    const WANT: &[(&str, u64, &str)] = &[
+        ("max-texture", 8192, "the largest texture is 8192"),
+        ("max-renderbuffer", 8192, "the largest renderbuffer is 8192"),
+        ("max-samples", 8, "at most 8 samples"),
+        ("vertex-uniform-components", 1024, "1024 uniform components in a vertex shader"),
+        ("compressed-formats", 17, "17 compressed texture formats"),
+        ("lists-s3tc", 0, "S3TC is not among them"),
+        ("lists-etc2", 1, "ETC2 is among them"),
+        ("names-anisotropic", 0, "no anisotropic filtering among the extensions"),
+        ("names-s3tc", 0, "no S3TC among the extensions"),
+        ("s3tc-error", 0x500, "an S3TC texture is refused"),
+        ("etc2-error", 0, "an ETC2 texture is taken"),
+        ("texture-16384-error", 0x501, "a texture 16384 wide is refused"),
+        ("texture-8192-error", 0, "a texture 8192 wide is taken"),
+        ("anisotropy-error", 0x500, "anisotropic filtering is refused"),
+        ("samples-16-error", 0x502, "a renderbuffer with 16 samples is refused"),
+        ("samples-4-error", 0, "a renderbuffer with 4 samples is taken"),
+        ("glsl-300-compiles", 1, "a shader in GLSL ES 3.00 compiles"),
+        ("glsl-310-compiles", 0, "a shader in GLSL ES 3.10 does not"),
+    ];
+    let mut differ = 0;
+    for (name, want, text) in WANT {
+        let have = got.get(*name).copied();
+        let same = have == Some(*want);
+        differ += !same as u32;
+        let have = have.map(|v| if name.ends_with("-error") && v > 0 { format!("{v:#x}") } else { v.to_string() }).unwrap_or("nothing".into());
+        match (as_unit, same) {
+            (true, true) => println!("PASS {text}"),
+            (true, false) => println!("FAIL {text}: got {have}"),
+            (false, true) => println!("same {text}"),
+            (false, false) => println!("PC   {text}: here {have}"),
+        }
+    }
+    if !as_unit {
+        println!("{differ} of {} answers differ from the unit's with the PC's limits", WANT.len());
+        return Ok(true);
+    }
+    Ok(differ == 0)
 }
 
 /// What test/tone/tone.c plays, page by page (512 frames of 16 bits, stereo): a square wave of 440 Hz left and
@@ -605,6 +741,20 @@ pub fn doctor() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_steps_of_a_shutdown_count_only_in_their_order() {
+        let whole = b"x UserInterface::ShutdownStart\nS C:8103 D 02\nRecvCmd[8183] flg\nFinishBackupData()\nS C:8106\nHUShutdown Fin - Normal End\nFinishShutdown NSystem::PowerOff\n";
+        assert!(super::off_steps(whole).iter().all(|s| *s));
+        let timed_out = b"UserInterface::ShutdownStart\nC:8103\nC:8106\nHUShutdown Fin - TimeOut\nNSystem::PowerOff\n";
+        assert_eq!(super::off_steps(timed_out), [true, true, false, false, true, false, true]);
+    }
+
+    #[test]
+    fn the_limits_program_is_read() {
+        let got = super::limits_said("max-texture 8192\r\ns3tc-error 1280\r\nno number here\r\ndone\r\n");
+        assert_eq!((got.get("max-texture"), got.get("s3tc-error"), got.len()), (Some(&8192), Some(&1280), 2));
+    }
+
     use super::*;
 
     #[test]

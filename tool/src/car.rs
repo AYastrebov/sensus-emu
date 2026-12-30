@@ -51,10 +51,43 @@ pub fn messages(words: &[String]) -> Res<Vec<Message>> {
             }
             (0..4u8).map(|w| vec![0xae, 0x86 + w, (kpa[(w as usize).min(kpa.len() - 1)] as f64 / 2.5).round() as u8, 0, 0]).collect()
         }
+        // u16 big-endian, then the unit: 0 km, else miles; FFFF is "no value" (notes/car-values.md)
         "range" => {
-            let n = number("car range", value, 0, 65535)?;
-            vec![vec![0xb3, 0x8e, (n >> 8) as u8, n as u8, 0]]
+            if value.map(String::as_str) == Some("none") {
+                return Ok(vec![vec![0xb3, 0x8e, 0xff, 0xff, 0]]);
+            }
+            let n = number("car range", value, 0, 65534)?;
+            let miles = match words.get(2).map(String::as_str) {
+                None | Some("km") => 0,
+                Some("mi") => 1,
+                _ => return err("car range N [km|mi], or car range none"),
+            };
+            vec![vec![0xb3, 0x8e, (n >> 8) as u8, n as u8, miles]]
         }
+        // km, 3 bytes low first; the stand-in counts on from it while the car drives
+        "odometer" => {
+            let n = number("car odometer (km)", value, 0, 999_999)?;
+            vec![vec![0xad, 0x94, n as u8, (n >> 8) as u8, (n >> 16) as u8]]
+        }
+        // the two low-fuel flags: the indication, and the warning after it
+        "fuel" => {
+            let (low, warn) = match value.map(String::as_str) {
+                Some("ok") => (0, 0),
+                Some("low") => (1, 0),
+                Some("warn") => (1, 1),
+                _ => return err("car fuel: ok, low or warn (the unit gets no fuel level, only these two flags)"),
+            };
+            vec![vec![0xae, 0x99, low], vec![0xae, 0x9a, warn]]
+        }
+        // km/h; the stand-in sends its own while the car drives
+        "average" => {
+            let n = number("car average (km/h)", value, 0, 400)?;
+            vec![vec![0x12, 0x90, (n >> 8) as u8, n as u8, 0]]
+        }
+        "trip" => match value.map(String::as_str) {
+            Some("new") => vec![vec![0xaf, 0x87, 1]],
+            _ => return err("car trip new: the trip computer starts a new trip"),
+        },
         "doors" => {
             let open = on("open", "shut")?;
             vec![vec![0x53, 0x86, if open { 0x11 } else { 0 }, if open { 0x11 } else { 0 }, 0]]
@@ -74,7 +107,7 @@ pub fn messages(words: &[String]) -> Res<Vec<Message>> {
             }
             vec![m]
         }
-        _ => return err("car: night on|off, dim 0..15, mode 0..4, tyres KPA [KPA KPA KPA], range N, doors open|shut, raw CMD BYTES..."),
+        _ => return err("car: night on|off, dim 0..15, mode 0..4, tyres KPA [KPA KPA KPA], range N [km|mi]|none, odometer KM, fuel ok|low|warn, average KMH, trip new, doors open|shut, raw CMD BYTES..."),
     })
 }
 
@@ -104,11 +137,18 @@ mod tests {
         assert_eq!(m(&["tyres", "240", "250", "180", "0"]).unwrap().iter().map(|t| t[2]).collect::<Vec<_>>(), vec![96, 100, 72, 0]);
         assert_eq!(m(&["range", "520"]).unwrap(), vec![vec![0xb3, 0x8e, 2, 8, 0]]);
         assert_eq!(m(&["raw", "AD96", "00"]).unwrap(), vec![vec![0xad, 0x96, 0]]);
+        assert_eq!(m(&["range", "none"]).unwrap(), vec![vec![0xb3, 0x8e, 0xff, 0xff, 0]]);
+        assert_eq!(m(&["range", "300", "mi"]).unwrap(), vec![vec![0xb3, 0x8e, 1, 0x2c, 1]]);
+        assert_eq!(m(&["odometer", "123456"]).unwrap(), vec![vec![0xad, 0x94, 0x40, 0xe2, 0x01]]);
+        assert_eq!(m(&["fuel", "warn"]).unwrap(), vec![vec![0xae, 0x99, 1], vec![0xae, 0x9a, 1]]);
+        assert_eq!(m(&["fuel", "ok"]).unwrap(), vec![vec![0xae, 0x99, 0], vec![0xae, 0x9a, 0]]);
+        assert_eq!(m(&["average", "60"]).unwrap(), vec![vec![0x12, 0x90, 0, 60, 0]]);
+        assert_eq!(m(&["trip", "new"]).unwrap(), vec![vec![0xaf, 0x87, 1]]);
     }
 
     #[test]
     fn what_is_not_a_value_is_refused() {
-        for bad in [&["night"][..], &["night", "maybe"], &["dim", "16"], &["mode", "13"], &["tyres"], &["tyres", "9000"], &["raw", "A"], &["raw", "zz00"], &["fuel", "1"], &[]] {
+        for bad in [&["night"][..], &["night", "maybe"], &["dim", "16"], &["mode", "13"], &["tyres"], &["tyres", "9000"], &["raw", "A"], &["raw", "zz00"], &["fuel", "1"], &["range", "5", "yards"], &["odometer", "1000000"], &["trip"], &[]] {
             assert!(m(bad).is_err(), "{bad:?}");
         }
     }

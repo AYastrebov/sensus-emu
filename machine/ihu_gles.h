@@ -94,6 +94,8 @@ static struct {
     char *exts;                 /* the PC's extensions; NULL: not known */
     uint32_t max_tex;           /* the PC's largest texture; 0: not known yet */
     unsigned warned;
+    bool strict;                /* refuse what the unit's chip refuses (not IHU_GLLIMITS=pc) */
+    unsigned stricts;
 } host;
 
 #define I(n)    gl_arg(c, n)
@@ -123,6 +125,119 @@ static void gl_err(GlCall *c, uint32_t e)
     if (X && !X->err) {
         X->err = e;
     }
+}
+
+/*
+ * The unit's limits (read from its driver, docs/graphics.md). A PC's are
+ * wider: what passes here and not there would be found in a car only. With
+ * host.strict the stand-in answers and refuses as the unit, and says so in
+ * a line that begins "ihu-strict:".
+ */
+#define UNIT_MAX_TEX        8192
+#define UNIT_MAX_DEPTH      2048
+#define UNIT_MAX_SAMPLES    8
+
+static void G_GNUC_PRINTF(2, 3) gl_strict(GlCall *c, const char *fmt, ...)
+{
+    va_list ap;
+    g_autofree char *what = NULL;
+
+    if (host.stricts++ >= 60) {
+        return;
+    }
+    va_start(ap, fmt);
+    what = g_strdup_vprintf(fmt, ap);
+    va_end(ap);
+    warn_report("ihu-strict: %s (caller %08x)", what, c->env->regs[14]);
+}
+
+/* the unit's limit for a question of glGet*; 0: not a limit of ours */
+static uint32_t gl_unit_limit(uint32_t name)
+{
+    switch (name) {
+    case 0x0d33: case 0x851c: case 0x84e8: case 0x0d3a:
+        return UNIT_MAX_TEX;        /* texture, cube side, renderbuffer, viewport */
+    case 0x8073: case 0x88ff:
+        return UNIT_MAX_DEPTH;      /* 3D depth, array layers */
+    case 0x8869: case 0x8872: case 0x8b4c: case 0x8dfc:
+        return 16;                  /* attributes, texture units, varying vectors */
+    case 0x8b4d: return 32;         /* texture units together */
+    case 0x8dfb: return 256;        /* vertex uniform vectors */
+    case 0x8dfd: return 224;        /* fragment uniform vectors */
+    case 0x8b4a: return 1024;       /* vertex uniform components */
+    case 0x8b49: return 896;        /* fragment uniform components */
+    case 0x8824: case 0x8cdf: return 8;     /* draw buffers, colour attachments */
+    case 0x8d57: return UNIT_MAX_SAMPLES;
+    default: return 0;
+    }
+}
+
+/* the compressed formats the unit's driver lists: ETC1, ETC2 and EAC, PVRTC, PVRTC2 */
+static const uint32_t unit_formats[] = {
+    0x8d64,
+    0x9270, 0x9271, 0x9272, 0x9273, 0x9274, 0x9275, 0x9276, 0x9277, 0x9278,
+    0x9279,
+    0x8c00, 0x8c01, 0x8c02, 0x8c03, 0x9137, 0x9138,
+};
+
+static bool gl_unit_format(uint32_t format)
+{
+    unsigned i;
+
+    for (i = 0; i < ARRAY_SIZE(unit_formats); i++) {
+        if (unit_formats[i] == format) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* a compressed format at all (S3TC, RGTC, BPTC, ETC, ASTC, PVRTC, ATC)? */
+static bool gl_compressed(uint32_t f)
+{
+    return (f >= 0x83f0 && f <= 0x83f3) || (f >= 0x8c4c && f <= 0x8c4f) ||
+           (f >= 0x8dbb && f <= 0x8dbe) || (f >= 0x8e8c && f <= 0x8e8f) ||
+           (f >= 0x93b0 && f <= 0x93dd) || f == 0x8c92 || f == 0x8c93 ||
+           f == 0x87ee || gl_unit_format(f);
+}
+
+/* false: the unit has no such compressed format; the error is set */
+static bool gl_format_ok(GlCall *c, uint32_t format)
+{
+    if (!host.strict || gl_unit_format(format)) {
+        return true;
+    }
+    gl_strict(c, "compressed texture format %#x: the unit's chip has only "
+              "ETC1, ETC2/EAC and PVRTC", format);
+    gl_err(c, GL_INVALID_ENUM);
+    return false;
+}
+
+/* false: larger than the unit's largest; the error is set */
+static bool gl_size_ok(GlCall *c, const char *what, uint32_t w, uint32_t h,
+                       uint32_t d)
+{
+    if (!host.strict || ((int32_t)w <= UNIT_MAX_TEX &&
+                         (int32_t)h <= UNIT_MAX_TEX &&
+                         (int32_t)d <= UNIT_MAX_DEPTH)) {
+        return true;
+    }
+    gl_strict(c, "%s of %dx%dx%d: the unit's largest is %dx%d, %d deep",
+              what, w, h, d, UNIT_MAX_TEX, UNIT_MAX_TEX, UNIT_MAX_DEPTH);
+    gl_err(c, GL_INVALID_VALUE);
+    return false;
+}
+
+/* false: a texture parameter of an extension the unit has not; the error is set */
+static bool gl_param_ok(GlCall *c, uint32_t name)
+{
+    if (!host.strict || name != 0x84fe) {
+        return true;
+    }
+    gl_strict(c, "anisotropic filtering: the unit's driver has no such "
+              "extension");
+    gl_err(c, GL_INVALID_ENUM);
+    return false;
 }
 
 /* n bytes of the caller's memory, freed after the call; NULL if not there */
@@ -322,6 +437,7 @@ static bool host_init(void)
     }
     host.ctx = g_hash_table_new(NULL, NULL);
     host.dump = getenv("IHU_GLDUMP");
+    host.strict = g_strcmp0(getenv("IHU_GLLIMITS"), "pc") != 0;
     host_probe();
     host.ok = true;
     return true;
@@ -536,15 +652,38 @@ H(glPolygonOffset) { glPolygonOffset(F(0), F(1)); }
 H(glProgramParameteri) { glProgramParameteri(I(0), I(1), I(2)); }
 H(glReadBuffer) { glReadBuffer(I(0)); }
 H(glReleaseShaderCompiler) { glReleaseShaderCompiler(); }
-H(glRenderbufferStorage) { glRenderbufferStorage(I(0), I(1), I(2), I(3)); }
+H(glRenderbufferStorage)
+{
+    if (gl_size_ok(c, "a renderbuffer", I(2), I(3), 0)) {
+        glRenderbufferStorage(I(0), I(1), I(2), I(3));
+    }
+}
 H(glRenderbufferStorageMultisample)
 {
-    glRenderbufferStorageMultisample(I(0), I(1), I(2), I(3), I(4));
+    if (host.strict && (int32_t)I(1) > UNIT_MAX_SAMPLES) {
+        gl_strict(c, "a renderbuffer with %d samples: the unit's most is %d",
+                  I(1), UNIT_MAX_SAMPLES);
+        gl_err(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (gl_size_ok(c, "a renderbuffer", I(3), I(4), 0)) {
+        glRenderbufferStorageMultisample(I(0), I(1), I(2), I(3), I(4));
+    }
 }
 H(glResumeTransformFeedback) { glResumeTransformFeedback(); }
 H(glSampleCoverage) { glSampleCoverage(F(0), I(1)); }
-H(glSamplerParameterf) { glSamplerParameterf(I(0), I(1), F(2)); }
-H(glSamplerParameteri) { glSamplerParameteri(I(0), I(1), I(2)); }
+H(glSamplerParameterf)
+{
+    if (gl_param_ok(c, I(1))) {
+        glSamplerParameterf(I(0), I(1), F(2));
+    }
+}
+H(glSamplerParameteri)
+{
+    if (gl_param_ok(c, I(1))) {
+        glSamplerParameteri(I(0), I(1), I(2));
+    }
+}
 H(glScissor) { glScissor(I(0), I(1), I(2), I(3)); }
 H(glStencilFunc) { glStencilFunc(I(0), I(1), I(2)); }
 H(glStencilFuncSeparate) { glStencilFuncSeparate(I(0), I(1), I(2), I(3)); }
@@ -552,10 +691,32 @@ H(glStencilMask) { glStencilMask(I(0)); }
 H(glStencilMaskSeparate) { glStencilMaskSeparate(I(0), I(1)); }
 H(glStencilOp) { glStencilOp(I(0), I(1), I(2)); }
 H(glStencilOpSeparate) { glStencilOpSeparate(I(0), I(1), I(2), I(3)); }
-H(glTexParameterf) { glTexParameterf(I(0), I(1), F(2)); }
-H(glTexParameteri) { glTexParameteri(I(0), I(1), I(2)); }
-H(glTexStorage2D) { glTexStorage2D(I(0), I(1), I(2), I(3), I(4)); }
-H(glTexStorage3D) { glTexStorage3D(I(0), I(1), I(2), I(3), I(4), I(5)); }
+H(glTexParameterf)
+{
+    if (gl_param_ok(c, I(1))) {
+        glTexParameterf(I(0), I(1), F(2));
+    }
+}
+H(glTexParameteri)
+{
+    if (gl_param_ok(c, I(1))) {
+        glTexParameteri(I(0), I(1), I(2));
+    }
+}
+H(glTexStorage2D)
+{
+    if ((!gl_compressed(I(2)) || gl_format_ok(c, I(2))) &&
+        gl_size_ok(c, "a texture", I(3), I(4), 0)) {
+        glTexStorage2D(I(0), I(1), I(2), I(3), I(4));
+    }
+}
+H(glTexStorage3D)
+{
+    if ((!gl_compressed(I(2)) || gl_format_ok(c, I(2))) &&
+        gl_size_ok(c, "a texture", I(3), I(4), I(5))) {
+        glTexStorage3D(I(0), I(1), I(2), I(3), I(4), I(5));
+    }
+}
 H(glUniform1f) { glUniform1f(I(0), F(1)); }
 H(glUniform2f) { glUniform2f(I(0), F(1), F(2)); }
 H(glUniform3f) { glUniform3f(I(0), F(1), F(2), F(3)); }
@@ -865,6 +1026,12 @@ static int gl_own(uint32_t name, uint32_t *v)
     case GL_NUM_EXTENSIONS:
         *v = gl.n_ext;
         return 1;
+    case GL_NUM_COMPRESSED_TEXTURE_FORMATS:
+        if (host.strict) {
+            *v = ARRAY_SIZE(unit_formats);
+            return 1;
+        }
+        return 0;
     case GL_NUM_PROGRAM_BINARY_FORMATS:
         *v = 0;
         return 1;
@@ -887,8 +1054,19 @@ H(glGetIntegerv)
         }
         return;
     }
+    if (host.strict && I(0) == GL_COMPRESSED_TEXTURE_FORMATS) {
+        gl_write(c, I(1), unit_formats, sizeof(unit_formats));
+        return;
+    }
     n = MIN(gl_count(I(0)), 256);
     glGetIntegerv(I(0), v);
+    if (host.strict && (own = gl_unit_limit(I(0)))) {
+        int i;
+
+        for (i = 0; i < n; i++) {
+            v[i] = MIN(v[i], (GLint)own);
+        }
+    }
     gl_write(c, I(1), v, 4 * n);
 }
 
@@ -906,6 +1084,13 @@ H(glGetFloatv)
     }
     n = MIN(gl_count(I(0)), 256);
     glGetFloatv(I(0), v);
+    if (host.strict && (own = gl_unit_limit(I(0)))) {
+        int i;
+
+        for (i = 0; i < n; i++) {
+            v[i] = MIN(v[i], (GLfloat)own);
+        }
+    }
     gl_write(c, I(1), v, 4 * n);
 }
 
@@ -942,6 +1127,13 @@ H(glGetInteger64v)
     }
     n = MIN(gl_count(I(0)), 256);
     glGetInteger64v(I(0), v);
+    if (host.strict && (own = gl_unit_limit(I(0)))) {
+        int i;
+
+        for (i = 0; i < n; i++) {
+            v[i] = MIN(v[i], (GLint64)own);
+        }
+    }
     gl_write(c, I(1), v, 8 * n);
 }
 
@@ -1351,6 +1543,53 @@ static void gl_dump(const char *kind, unsigned id, const char *ext,
     g_file_set_contents(path, data, n, NULL);
 }
 
+/*
+ * A shader's text against what the unit's compiler takes: GLSL ES 1.00 and
+ * 3.00, and the extensions its driver names. A later version cannot compile
+ * there: the text is replaced by one that fails with the reason. An unknown
+ * extension is only said: the compiler may know more than the driver names.
+ */
+static void gl_shader_strict(GlCall *c, GString *src)
+{
+    static const char *const known[] = {
+        "all", "GL_OES_standard_derivatives", "GL_OES_EGL_image_external",
+        "GL_OES_texture_3D", "GL_EXT_shader_texture_lod",
+        "GL_OES_fragment_precision_high",
+    };
+    const char *p = src->str;
+    int version = 0;
+
+    if (!host.strict) {
+        return;
+    }
+    while ((p = strchr(p, '#'))) {
+        const char *q = p + 1;
+
+        q += strspn(q, " \t");
+        if (g_str_has_prefix(q, "version")) {
+            version = atoi(q + 7);
+        } else if (g_str_has_prefix(q, "extension")) {
+            char name[64] = "";
+            unsigned i;
+
+            sscanf(q + 9, " %63[A-Za-z0-9_]", name);
+            for (i = 0; i < ARRAY_SIZE(known) && strcmp(known[i], name); i++) {
+            }
+            if (i == ARRAY_SIZE(known) && name[0]) {
+                gl_strict(c, "a shader asks for the extension %s, which the "
+                          "unit's driver does not name", name);
+            }
+        }
+        p = q;
+    }
+    if (version > 300) {
+        gl_strict(c, "a shader in GLSL ES %d: the unit's compiler has 1.00 "
+                  "and 3.00", version);
+        g_string_printf(src, "#error GLSL ES %d: the unit has 1.00 and 3.00\n",
+                        version);
+    }
+}
+
 H(glShaderSource)
 {
     int32_t n = I(1), i;
@@ -1400,6 +1639,7 @@ H(glShaderSource)
         gl_err(c, GL_INVALID_VALUE);
         gl_warn(c, "a shader source of more than 4 MiB: not taken");
     } else {
+        gl_shader_strict(c, all);
         p = all->str;
         glShaderSource(I(0), 1, &p, NULL);
         gl_dump("shader", I(0), "txt", all->str, all->len);
@@ -1983,7 +2223,8 @@ H(glTexImage2D)
 {
     const void *p;
 
-    if (gl_pixels(c, I(8), I(3), I(4), 1, I(6), I(7), false, &p)) {
+    if (gl_size_ok(c, "a texture", I(3), I(4), 0) &&
+        gl_pixels(c, I(8), I(3), I(4), 1, I(6), I(7), false, &p)) {
         glTexImage2D(I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), p);
     }
 }
@@ -2002,7 +2243,8 @@ H(glTexImage3D)
 {
     const void *p;
 
-    if (gl_pixels(c, I(9), I(3), I(4), I(5), I(7), I(8), true, &p)) {
+    if (gl_size_ok(c, "a texture", I(3), I(4), I(5)) &&
+        gl_pixels(c, I(9), I(3), I(4), I(5), I(7), I(8), true, &p)) {
         glTexImage3D(I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), I(8), p);
     }
 }
@@ -2093,6 +2335,10 @@ H(glCompressedTexImage2D)
 {
     const void *p;
 
+    if (!gl_format_ok(c, I(2)) ||
+        !gl_size_ok(c, "a texture", I(3), I(4), 0)) {
+        return;
+    }
     if (gl_pvrtc(I(2))) {
         gl_grey(c, I(0), I(1), I(3), I(4));
     } else if (gl_packed(c, I(7), I(6), &p)) {
@@ -2104,7 +2350,7 @@ H(glCompressedTexSubImage2D)
 {
     const void *p;
 
-    if (gl_pvrtc(I(6))) {
+    if (gl_pvrtc(I(6)) || !gl_format_ok(c, I(6))) {
         return;             /* into a grey picture: it stays grey */
     }
     if (gl_packed(c, I(8), I(7), &p) && (p || X->unpack_buffer)) {
@@ -2117,7 +2363,9 @@ H(glCompressedTexImage3D)
 {
     const void *p;
 
-    if (gl_packed(c, I(8), I(7), &p)) {
+    if (gl_format_ok(c, I(2)) &&
+        gl_size_ok(c, "a texture", I(3), I(4), I(5)) &&
+        gl_packed(c, I(8), I(7), &p)) {
         glCompressedTexImage3D(I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7),
                                p);
     }
@@ -2127,7 +2375,8 @@ H(glCompressedTexSubImage3D)
 {
     const void *p;
 
-    if (gl_packed(c, I(10), I(9), &p) && (p || X->unpack_buffer)) {
+    if (gl_format_ok(c, I(8)) && gl_packed(c, I(10), I(9), &p) &&
+        (p || X->unpack_buffer)) {
         glCompressedTexSubImage3D(I(0), I(1), I(2), I(3), I(4), I(5), I(6),
                                   I(7), I(8), I(9), p);
     }

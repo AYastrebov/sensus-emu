@@ -203,3 +203,18 @@ from then on at every change and once a second without one.
   at the start and at a change in the menu, only when the car configuration has a head-up display (**PC**). The
   stand-in does not answer them; their bytes are **open**. An app must never send them: they change the car's
   settings or start a calibration.
+
+## Car values, trip counters and the shutdown (2026-12-30)
+
+| Command | Direction | Data | Note |
+|---|---|---|---|
+| `AD94` | to the unit | odometer, 3 bytes low first | `car-values.md` |
+| `9704` / `9784` | unit asks / answer | odometer as six digits in 3 bytes | |
+| `AE99`, `AE9A` | to the unit | low fuel: indication, warning (0 or 1) | no fuel level exists |
+| `1290` | to the unit | average speed, u16 big-endian, unit byte | |
+| `B38E` | to the unit | distance to empty, u16 big-endian, 0 km else miles; `FFFF` none | |
+| `AF80`, `AF81`, `AF84` | to the unit | rolling counters: fuel raw, fuel filtered, metres | the trip computer |
+| `AF87 01` | to the unit | a new trip | |
+| `A28B` | to the unit | the car's clock, u32 big-endian, 0.1 s | the trip's time |
+| `8185 rr` | to the unit | shutdown order, `rr` the reason | `shutdown.md` |
+| `8514`, `8103 02`, `8106` | unit sends | shutdown begun; save request; last word | `8103` wants the answer `8183` |

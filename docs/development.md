@@ -29,11 +29,13 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 
 | Changed | Run | Expect |
 |---|---|---|
-| `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 55 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 86 passed |
+| `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 56 PASS lines each, 2 min |
+| `tool/` | `(cd tool && cargo test --release)` | 88 passed |
 | anything with `cfg!`, `libc::` or an outside program in `tool/` or `dim/` | `cargo check --release --target aarch64-apple-darwin --no-default-features` in both | no error (`docs/macos.md`) |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
+| graphics (`machine/ihu_gl.h`, `ihu_gles.h`) | `./ihu limits` | 18 PASS |
+| the vehicle processor's stand-in | `./ihu off` on a running unit | 8 PASS |
 | network, modem stand-in | `./ihu wifi` | PASS, 3 min |
 | speed | `./ihu bench` | about 30 s to the home screen after `pgo.sh` (Linux; a Mac: 33 s); without it 35 s (Linux), about 45 s (a Mac) |
 | anything an app touches | `./ihu try` with an app you know, e.g. [sensus-stopwatch](https://github.com/AYastrebov/sensus-stopwatch) | "first frame", no exception |

@@ -571,6 +571,19 @@ static struct {
 } sub_say;
 
 /* one line of such a file: a message as hex, sent to the unit */
+/* what a driven car counts: see sub_trip_turn() */
+static struct {
+    uint32_t clock;         /* 0.1 s */
+    uint32_t m1024;         /* 1/1024 m not yet counted */
+    uint32_t fuel;          /* 1/1000000 of a count not yet counted */
+    uint32_t km, m;         /* the odometer */
+    uint64_t driven;        /* m of this run */
+    uint32_t seconds;
+    uint8_t dist, used;
+    unsigned turn, per100;
+    bool set;
+} sub_trip;
+
 static void sub_line(const char *line)
 {
     uint8_t m[260];
@@ -592,6 +605,10 @@ static void sub_line(const char *line)
     }
     if (m[0] == 0x85 && m[1] == 0x85 && n == 10) {
         memcpy(sub_state, m + 2, 8);
+    }
+    if (m[0] == 0xad && m[1] == 0x94 && n == 5) {
+        sub_trip.km = m[2] | m[3] << 8 | m[4] << 16;
+        sub_trip.m = 0;
     }
     if (m[0] == 0x02 && m[1] == 0x81) {
         /* the car configuration comes in several frames of this one
@@ -744,6 +761,94 @@ static void sub_start_says(void)
     sub_car_kept(NULL);
 }
 
+/*
+ * What a driven car counts (notes/car-values.md): the unit's trip computer
+ * works its values out of rolling counters, and the stand-in feeds them from
+ * the speed it has, once a second, from the car's first movement on:
+ *   A28B  the car's clock, u32 big-endian in 0.1 s: the trip's time
+ *   AF84  distance, a counter of metres modulo 256
+ *   AF80, AF81  fuel, raw and filtered, counters of 0.2 ml modulo 256
+ *   1290  average speed of the drive, u16 big-endian, then 0 for km/h
+ *   AD94  odometer in km, 3 bytes low first, at every new km
+ * The fuel use is IHU_FUEL in 0.1 l/100 km (70 without it), and 0.7 l an
+ * hour while the car stands. A line `AD94 ...` of `ihu car` sets the
+ * odometer; the unit's request 9704 is answered with it (9784, six digits).
+ * A car that never moved sends none of this.
+ */
+
+static void sub_odometer_says(void)
+{
+    uint8_t d[3] = { sub_trip.km, sub_trip.km >> 8, sub_trip.km >> 16 };
+
+    sub_now(0xad94, d, 3);
+}
+
+/* the answer to 9704: six digits, two to a byte */
+static void sub_odometer_asked(void)
+{
+    uint32_t km = sub_trip.km % 1000000;
+    uint8_t d[3];
+    int i;
+
+    for (i = 2; i >= 0; i--, km /= 100) {
+        d[i] = (km / 10 % 10) << 4 | km % 10;
+    }
+    sub_reply(0x9784, d, 3);
+}
+
+/* a quarter of a second of driving at `raw` (1/256 m/s) */
+static void sub_trip_turn(uint32_t raw)
+{
+    uint32_t m;
+
+    if (!sub_trip.set) {
+        const char *e = getenv("IHU_FUEL");
+
+        sub_trip.set = true;
+        sub_trip.per100 = e ? MIN(strtoul(e, NULL, 10), 500) : 70;
+        e = getenv("IHU_ODOMETER");
+        if (e && !sub_trip.km) {
+            sub_trip.km = MIN(strtoul(e, NULL, 10), 999999);
+        }
+        sub_odometer_says();
+    }
+    sub_trip.m1024 += raw;
+    m = sub_trip.m1024 / 1024;
+    sub_trip.m1024 %= 1024;
+    sub_trip.dist += m;
+    sub_trip.driven += m;
+    sub_trip.m += m;
+    /* a count is 0.2 ml: per100 / 10 l in 100 km are per100 / 2 counts a
+     * km; standing, 0.7 l an hour are about a count a second */
+    sub_trip.fuel += raw ? m * sub_trip.per100 * 500 : 250000;
+    sub_trip.used += sub_trip.fuel / 1000000;
+    sub_trip.fuel %= 1000000;
+    if (++sub_trip.turn % 4) {
+        return;
+    }
+    sub_trip.clock += 10;
+    sub_trip.seconds++;
+    {
+        uint8_t t[4] = { sub_trip.clock >> 24, sub_trip.clock >> 16,
+                         sub_trip.clock >> 8, sub_trip.clock };
+        uint32_t avg = sub_trip.driven * 36 / 10 / sub_trip.seconds;
+        uint8_t a[3] = { avg >> 8, avg, 0 };
+
+        sub_now(0xa28b, t, 4);
+        sub_now(0xaf84, &sub_trip.dist, 1);
+        sub_now(0xaf80, &sub_trip.used, 1);
+        sub_now(0xaf81, &sub_trip.used, 1);
+        if (sub_trip.seconds % 10 == 0) {
+            sub_now(0x1290, a, 3);
+        }
+    }
+    if (sub_trip.m >= 1000) {
+        sub_trip.km += sub_trip.m / 1000;
+        sub_trip.m %= 1000;
+        sub_odometer_says();
+    }
+}
+
 static void sub_speed(void *opaque)
 {
     gchar *text = NULL;
@@ -803,6 +908,9 @@ static void sub_speed(void *opaque)
         sub_car.told = !sub_car.once;
         sub_car.once = false;
         sub_car.raw = raw;
+    }
+    if (sub_car.told) {
+        sub_trip_turn(sub_car.raw);
     }
     sub_said();
     timer_mod(sub_car.timer,

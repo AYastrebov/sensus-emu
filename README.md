@@ -19,8 +19,14 @@ It is made for two things: **testing apps** without a car, and **exploring what 
 
 - **Sideload an app and see it run**: `./ihu try APPFOLDER` installs it, opens it and prints its log lines. Or
   install a VBF from an emulated USB stick, through the unit's own updater.
-- **Drive**: a speed and a route, so the unit restricts for driving and the position moves; night, car mode, doors,
-  tyres, range and any other message of the vehicle processor.
+- **Test against the unit's graphics limits**: the emulator refuses what the unit's chip refuses (texture sizes
+  and formats, samples, GLSL version) and wipes the back buffer after each frame, so an app does not pass here
+  and fail in a car for those reasons.
+- **Drive**: a speed and a route, so the unit restricts for driving and the position moves; its trip computer
+  counts distance, fuel and time. Night, car mode, doors, tyres, range, odometer, low fuel and any other message
+  of the vehicle processor.
+- **Switch it off as the car does**: `ihu off` orders the unit's own shutdown; it saves, ends in order and
+  switches itself off.
 - **Change what the car has**: the unit's car configuration, one value at a time. With a head-up display set, the
   unit shows its head-up display options and sends that display's settings to the car.
 - **See the driver display**: what the unit sends it (texts, pictures, the 640x480 map output), drawn in the
@@ -94,7 +100,7 @@ Then, on both:
 ./ihu try path/to/your-app --window  # sideload an app and open it, in one step
 ./ihu-dim import /path/to/*.vbf      # once, if you have a driver display's update files (or a .zip): its own look; also in the panel
 ./ihu help                           # every command
-./ihu check                          # 55 PASS lines, 2 min: did a change break the start
+./ihu check                          # 56 PASS lines, 2 min: did a change break the start
 ```
 
 Apps need two libraries that are not included: [`libs/README.md`](libs/README.md).

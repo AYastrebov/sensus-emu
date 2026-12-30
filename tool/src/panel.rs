@@ -40,6 +40,7 @@ fn fill(ui: &Panel, s: &Settings) {
     ui.set_clock_after(s.clock_after as i32);
     ui.set_car_config(s.car_config.as_str().into());
     ui.set_graphics(s.graphics);
+    ui.set_unit_limits(s.unit_limits);
     ui.set_hard_disk(s.hard_disk);
     ui.set_disk(s.disk.as_str().into());
     ui.set_disk_is_dump(s.disk_is_dump);
@@ -130,8 +131,11 @@ fn collect(ui: &Panel) -> Res<Settings> {
         route: ui.get_route().trim().to_string(),
         allow: ui.get_allow().trim().to_string(),
         clock_after: ui.get_clock_after().max(0) as u32,
+        odometer: file.odometer,
+        fuel_use: file.fuel_use,
         car_config: ui.get_car_config().to_string(),
         graphics: ui.get_graphics(),
+        unit_limits: ui.get_unit_limits(),
         hard_disk: ui.get_hard_disk(),
         keep: if ui.get_keep_on() { keep } else { String::new() },
         log_devices: ui.get_log_devices().max(0) as u32,
@@ -753,11 +757,13 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 "wifi" => vec!["wifi".into()],
                 "bench" => vec!["bench".into()],
                 "tone" => vec!["tone".into()],
+                "limits" => vec!["limits".into()],
+                "off" => vec!["off".into(), "-o".into(), state.borrow().out.to_string_lossy().into()],
                 "console-install" => vec!["console".into(), "install".into()],
                 "console-open" => vec!["console".into(), "open".into(), "-o".into(), state.borrow().out.to_string_lossy().into()],
                 _ => return,
             };
-            if !name.starts_with("console") && name != "doctor" {
+            if !name.starts_with("console") && name != "doctor" && name != "off" {
                 args.extend(closed());
             }
             tool(&ui, &state, &name, &args);

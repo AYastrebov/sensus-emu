@@ -4,8 +4,8 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 55 of 55 (with one processor and with four), `cargo test` 86 in `tool/`
-and 11 in `dim/`, `./ihu tone` 4 of 4, `./ihu wifi` connected, and `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
+Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 56 of 56 (with one processor and with four), `cargo test` 88 in `tool/`
+and 11 in `dim/`, `./ihu limits` 18 of 18, `./ihu off` 8 of 8; before the last changes also `./ihu tone` 4 of 4, `./ihu wifi` connected, and `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
 older than the last changes to the machine).
 On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and four) and 83 tests of `tool/`; `tone` and `wifi` were not run there.
 
@@ -15,14 +15,14 @@ On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and f
 |---|---|---|
 | Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown) |
 | Screen and touch | home screen, apps view, top view, settings, keyboard; taps and swipes | one home tile says "Navigation not available" |
-| Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC | `notes/gles-gaps.md`: limits and formats are the PC's (an app can pass here and fail in a car); the back buffer keeps its content after a swap, a unit's does not; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
+| Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC. **The unit's limits** are kept (sizes, samples, compressed formats, GLSL version, the back buffer wiped after a swap): `./ihu limits` 18 of 18 in the unit, 9 of them different with the PC's limits; the unit's own screens and Jelly, Boink, NES Player and Stopwatch cause no refusal | `notes/gles-gaps.md`: what a shader may do beyond its version, depth after a swap and the cost of drawing are still the PC's (58 fps is the display's rhythm, and Booboink has 58 fps in a car too, the owner's word; a heavier app could be slower there only); the wipe was never seen at work; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
 | Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
 | Storage | eMMC (read-only dump), a hard disk of ours with nine partitions, serial flash, RAM disk | the disk is empty: no maps, speech, Gracenote or the apps the dumped unit had; no real disk dump was tried |
 | USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running; an Xbox One S pad (`ihu pad`), for an app that brings a driver | the pad following a real one with buttons pressed; phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
 | Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor |
 | Bluetooth | the unit sets its chip up, says that no phone is connected, searches and finds none (`notes/bluetooth.md`; on a Mac and on Linux; the search was tried on a Mac only) | phones: no radio, no pairing |
 | Tuner, MOST, cameras | | no models |
-| Reset | every device is reset | ignition off was never sent (it ends the run) |
+| Shutdown and reset | every device is reset. `./ihu off`: the car's shutdown order, the unit saves, ends in order ("Normal End") and switches itself off, the machine ends, 18 to 19 s (three runs); a kept unit knows it at its next start | the other reasons (reset of settings, of user data), a wake-up during a shutdown, standby: not tried |
 
 ## Apps
 
@@ -39,7 +39,7 @@ On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and f
 
 | Stand-in | Answers | Does not |
 |---|---|---|
-| Vehicle processor | the link, the start chain, speed and gear (driving restriction from 7 km/h on this unit), clock, night, dimmer, car mode, doors, tyres, range, the sound-source switch, five requests the unit waits on | most of about 180 commands; fuel level, outside temperature, odometer, trip (not found as messages, or only in another author's list: `notes/ihu32-messages.md`); two of our values disagree with that list (gear answer, "doors closed") and were not changed |
+| Vehicle processor | the link, the start chain, speed and gear (driving restriction from 7 km/h on this unit), clock, night, dimmer, car mode, doors, tyres, range, the sound-source switch, five requests the unit waits on, the shutdown. **The trip computer's counters** (metres, fuel, time) and the odometer while the car drives: the unit's own "Driver performance" screen counted 2.3 km and a minute as driven (one run). Low-fuel flags, average speed, range in miles: sent, the unit logs nothing of them | most of about 180 commands. **No fuel level and no outside temperature exist as messages** (`notes/car-values.md`, read). A new trip, what an app gets of the trip, the head-up display's settings `B600`..`B603`: not tried or not answered; two of our values disagree with another author's list (gear answer, "doors closed") and were not changed |
 | Modem (VCM) | position with heading and speed along a route, Wi-Fi mode, the Wi-Fi scan-and-connect sequence, download status, the gateway announcement | about 85 of 90 operations: SIM and signal, "online" state, Wi-Fi disconnect, hotspot, telematics, diagnostics (TCP 13400). Any Wi-Fi password is accepted |
 | Network gate (`filtered`) | names on the allow list; TCP to them; everything else refused and logged. Switched on and off in a running unit (`ihu internet`, the panel's switch), on Linux with `passt` and without it (a second QEMU carries the packets) | a connection to a bare address was never seen refused (the rule is written); long downloads and hours of running not tried; the panel's Allow button on a refused name not clicked |
 | The driver display's files, imported | `.vbf` files, one `.zip` or a folder give the same libraries, byte for byte (Linux and a Mac, command line) | the panel's chooser with several files; an import while the display's view is open |
@@ -82,7 +82,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 
 | What | State |
 |---|---|
-| The public copy (`pub/export.sh`) | 119 files, the leak scan passes; on GitHub as AYastrebov/sensus-emu, private; its build job has not run there |
+| The public copy (`pub/export.sh`) | 123 files, the leak scan passes; on GitHub as AYastrebov/sensus-emu, private (the last three additions are exported, not committed); its build job has not run there |
 | A copy of it built from nothing (new QEMU clone, set-up, build, import of the one dump, both crates' tests) | **PC**, 2026-12-29, in a temp folder on the author's PC: `./ihu check` 54 of 54 with the two libraries named, 54 of 54 with stand-ins, 53 of 54 with neither |
 | `./ihu-dim import` | the one set of display update files: both libraries byte for byte as the earlier tools made them |
 | Another PC, another dump, another display's files | never tried |

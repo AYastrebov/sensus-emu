@@ -39,8 +39,12 @@ disk the tool makes. A disk made before they were there gets them with `./ihu es
 ./ihu run 600 --smp 4          # four processors: no faster at the start, but sound without gaps
 ./ihu run 600 --keep my-unit   # a unit that remembers: its own eMMC copy, hard disk and flash in that folder
 ./ihu run 600 -o /tmp/a        # logs and sockets elsewhere: two units at once need two folders
-./ihu stop
+./ihu stop                     # pulls the plug
+./ihu off                      # switches it off as the car does: it saves and ends in order, about 20 s; 8 PASS lines
 ```
+
+`ihu off` is the shutdown a car orders (`notes/shutdown.md`). A unit that remembers (`--keep`) knows at its next
+start that it was switched off in order.
 
 Without `--keep`, everything the unit writes is forgotten at the end: each start begins from the same state. The
 home screen is up after about 33 s. The first screen may ask to update the Gracenote database or show a message;
@@ -146,7 +150,11 @@ The unit has no driver for a pad: its dummy driver takes it, and nothing happens
 ./ihu speed 80                 # the car gains speed as a car does and drives along its route; 0 stops it
 ./ihu run 300 --speed 50 --route way.gpx    # from the start; a GPX track, or lines of "lat, lon"
 ./ihu run 300 --pos 59.33,18.07             # where it stands (default: Gothenburg)
-./ihu car night on             # night off | dim 0..15 | mode 0..4 | doors open|shut | tyres KPA [x4] | range N
+./ihu car night on             # night off | dim 0..15 | mode 0..4 | doors open|shut | tyres KPA [x4]
+./ihu car range 520            # distance to empty; `range 300 mi`, `range none`
+./ihu car odometer 123456      # km; counts on while the car drives (setting `odometer` for the start)
+./ihu car fuel low             # the low-fuel flags: ok | low | warn. The unit gets no fuel level at all
+./ihu car average 60           # average speed; `./ihu car trip new` starts a new trip
 ./ihu car raw AD96 00          # any vehicle-processor message, as hex
 ./ihu carconfig read           # once, with the unit running: learn what its car has (kept in the unit's folder)
 ./ihu run 600 --car-config 158=4    # a car with a head-up display (or car_config = "158=4" in ihu.toml)
@@ -155,6 +163,11 @@ The unit has no driver for a pad: its dummy driver takes it, and nothing happens
 From 7 km/h this unit restricts for driving: tiles grey out and apps are told. The clock arrives 60 s after the
 start (`clock_after`), as on a car, where it comes from the vehicle processor. Mode 4 behaves as driving and is the
 default: the climate bar is filled with it.
+
+While the car drives, the stand-in counts for the unit's trip computer: metres, fuel (the setting `fuel_use`, 7.0
+l/100 km unless set), time and the odometer. The unit works its trip out of these itself; its screen "Driver
+performance" in the apps view shows distance and time growing. No message carries a fuel level or the outside
+temperature to the unit, so neither can be set (`notes/car-values.md`).
 
 What the car has (a head-up display, the gearbox, the side of the wheel) is its car configuration, which the unit
 saved from its own car. `car_config` changes values of it at a start: the vehicle-processor stand-in sends the
@@ -219,6 +232,22 @@ with an Allow button. The switch and the names work at once in a running unit, a
 ./ihu run 600 --net filtered --allow "example.org api.example.net"
 ./ihu wifi                     # ticks Wi-Fi in the unit's settings and connects to the stand-in's network: PASS, 3 min
 ```
+
+## Graphics: the unit's limits
+
+A PC's OpenGL takes more than the unit's chip does. So that an app cannot pass here and fail in a car, the
+emulator answers and refuses as the unit: textures and renderbuffers up to 8192, 8 samples, the unit's 17
+compressed formats (ETC and PVRTC; no S3TC, no ASTC), no anisotropic filtering, shaders up to GLSL ES 3.00. After
+each frame the back buffer is wiped to magenta, as a unit's holds nothing an app may count on: an app that shows
+magenta does not draw its whole picture every frame.
+
+```sh
+./ihu try APP                  # prints what the unit's graphics would refuse, and fails on it
+./ihu try APP --pc-limits      # with the PC's limits instead, to compare (setting unit_limits = false)
+./ihu limits                   # a test program asks and tries the limits in the unit: 18 PASS lines
+```
+
+What is still the PC's: `notes/gles-gaps.md`. The frame rate is the display's rhythm here as in a car (Booboink: 58 fps in both, the car by the owner's word), but an app too heavy for the unit's chip still draws in time on the PC.
 
 ## Sound
 

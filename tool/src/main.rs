@@ -42,6 +42,8 @@ ihu: the emulated Sensus head unit
   ihu wifi                      turn Wi-Fi on by taps and connect to the modem stand-in's network; about 3 min
   ihu tone                      the sound test: a program in the unit plays two seconds on the music output, and
                                 what the machine took from the driver is compared with it; about 2 min
+  ihu limits                    the graphics limits test: a program in the unit asks for the limits and tries what
+                                the unit's chip refuses (--pc-limits shows what the PC would take); about 2 min
   ihu mcp                      an MCP server on stdin/stdout for coding agents: two tools, read and execute, that
                                run JavaScript against the object `ihu` (notes/mcp.md)
   ihu console [COMMAND]        a console in the running unit: install (once, onto its disk), open (after a start),
@@ -67,10 +69,15 @@ ihu: the emulated Sensus head unit
   ihu pad press A right [MS]    press buttons: a b x y up down left right lb rb ls rs menu view, lt= rt= lx= ly= rx= ry=
   ihu pad hold [BUTTONS]        hold them until the next word (none: let go)          ihu pad out   pull it out
   ihu stop                      end the running unit, and wait until it is gone
+  ihu off                       switch the running unit off as the car does: it saves, ends its programs and lets
+                                go of its power, and the machine ends; about 20 s. (stop pulls the plug.)
   ihu carconfig [read|N...]     what the car has, as the unit knows it. read: learn it from the running unit (once);
                                 N: a parameter's value. The setting car_config changes values at a start.
   ihu car WHAT VALUE            what the car tells the running unit: night on|off, dim 0..15, mode 0..4 (4 is
-                                driving), tyres KPA [KPA KPA KPA], range N, doors open|shut, raw CMD BYTES...
+                                driving), tyres KPA [KPA KPA KPA], range N [km|mi]|none, odometer KM, fuel ok|low|warn (two
+                                flags: the unit gets no fuel level), average KMH, trip new, doors open|shut,
+                                raw CMD BYTES... While the car drives the stand-in itself counts distance, fuel
+                                (fuel_use), time and odometer for the unit's trip computer
   ihu speed KMH                 the car's speed, now, in the running unit: it gains or loses speed as a car does
                                 and drives along its route (--route FILE at the start: a GPX track, or lines of
                                 \"latitude, longitude\"; none: a round of 2 km through the set position). 0 stops it
@@ -139,7 +146,12 @@ ihu.toml, beside the tool folder; written by `ihu panel`, or by hand:
   clock_after = 60      seconds after the start at which the unit gets date and time; 0: never (\"--:--\").
   car_config = \"\"       what the car has, where it shall differ from the unit's own car: \"PARAMETER=VALUE ...\".
                         \"158=4\" is a car with a head-up display. Needs `ihu carconfig read` once.
+  odometer = 0          km the car has driven at the start; it counts on while the car drives.
+  fuel_use = 7.0        l/100 km while it drives: what the unit's trip computer works its averages from.
   graphics = true       false: no drawing; the start then stops early. For comparison only.
+  unit_limits = true    the graphics answer and refuse as the unit's chip: texture sizes, compressed formats,
+                        samples, GLSL version; the back buffer is wiped after each frame. false: the PC's
+                        limits, which are wider (--pc-limits for one run).
   hard_disk = true      hdd.img; what the unit writes to it is forgotten at the end.
   keep = \"\"             a folder: the unit then keeps its own eMMC copy, hard disk and flash there. A name
                         without a path is a folder beside ihu.toml. ihu cmd has a unit of its own (out/cmd).
@@ -190,6 +202,7 @@ fn parse(args: Vec<String>, set: Settings) -> Res<Args> {
                 a.keep_given = true;
             }
             "--no-hdd" => a.set.hard_disk = false,
+            "--pc-limits" => a.set.unit_limits = false,
             "--speed" => a.set.speed = value("--speed")?.parse().map_err(|_| "--speed takes km/h")?,
             "--usb" => a.set.usb = absolute(PathBuf::from(value("--usb")?)).to_string_lossy().into_owned(),
             "--route" => a.set.route = absolute(PathBuf::from(value("--route")?)).to_string_lossy().into_owned(),
@@ -292,6 +305,10 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
         }
         "tone" => {
             let ok = ops::tone(a.set.clone(), &root.join("out/tone"), a.wait)?;
+            return Ok(!ok as i32);
+        }
+        "limits" => {
+            let ok = ops::limits(a.set.clone(), &root.join("out/limits"), a.wait)?;
             return Ok(!ok as i32);
         }
         "cmd" => {
@@ -422,6 +439,10 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             });
         }
         "stop" => qemu::quit(&out("out"))?,
+        "off" => {
+            let ok = ops::off(&out("out"))?;
+            return Ok(!ok as i32);
+        }
         "carconfig" => {
             let unit = unit::open(&a.set.unit)?;
             let block = match a.rest.first().map(String::as_str) {

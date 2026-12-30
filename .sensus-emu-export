@@ -69,6 +69,7 @@ machine/qt5cored_str.c
 machine/setup.sh
 notes/bluetooth.md
 notes/car-config.md
+notes/car-values.md
 notes/console.md
 notes/dim-app-api.md
 notes/dim-link.md
@@ -76,6 +77,7 @@ notes/gles-gaps.md
 notes/ihu32-messages.md
 notes/lvs-link.md
 notes/mcp.md
+notes/shutdown.md
 notes/sound-chip.md
 notes/sound-grant.md
 notes/subcpu-car-state.md
@@ -86,6 +88,8 @@ notes/subcpu-start.md
 notes/vcm-link.md
 notes/vcm-route.md
 README.md
+test/limits/build.sh
+test/limits/limits.c
 test/open/build.sh
 test/open/open.c
 test/tone/build.sh
