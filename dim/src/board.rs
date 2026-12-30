@@ -45,10 +45,25 @@ impl Board {
         for line in t.lines() {
             let f: Vec<&str> = line.splitn(8, '\t').collect();
             let n = |i: usize| f.get(i).and_then(|v| v.parse::<u32>().ok());
-            let item = || Some(Item { id: n(2)?, group: n(3)?, kind: n(4)?, selectable: n(5)? != 0, picture: f.get(6)?.to_string(), text: f.get(7)?.to_string() });
+            let item = || {
+                Some(Item {
+                    id: n(2)?,
+                    group: n(3)?,
+                    kind: n(4)?,
+                    selectable: n(5)? != 0,
+                    picture: f.get(6)?.to_string(),
+                    text: f.get(7)?.to_string(),
+                })
+            };
             let screen = || {
                 let f: Vec<&str> = line.splitn(5, '\t').collect();
-                Some(Screen { app: f.get(1)?.parse().ok()?, id: f.get(2)?.parse().ok()?, template: f.get(3)?.parse().ok()?, title: f.get(4)?.to_string(), items: vec![] })
+                Some(Screen {
+                    app: f.get(1)?.parse().ok()?,
+                    id: f.get(2)?.parse().ok()?,
+                    template: f.get(3)?.parse().ok()?,
+                    title: f.get(4)?.to_string(),
+                    items: vec![],
+                })
             };
             match f[0] {
                 "connected" => b.connected = f.get(1) == Some(&"1"),
@@ -76,7 +91,9 @@ impl Board {
     /// `live`: only of a unit that runs and whose link to the display is up; a display forgets everything when
     /// the link ends (read), so the board is empty then
     pub fn read(run: &Path, live: bool) -> Board {
-        let b = std::fs::read_to_string(run.join("dim.state")).map(|t| Board::parse(&t)).unwrap_or_default();
+        let b = std::fs::read_to_string(run.join("dim.state"))
+            .map(|t| Board::parse(&t))
+            .unwrap_or_default();
         if live && !(b.connected && run.join("ihu.pid").exists()) {
             return Board::default();
         }
@@ -90,15 +107,26 @@ impl Board {
         (1..=most)
             .map(|g| {
                 let mut of = s.items.iter().filter(|i| i.group == g);
-                let text = of.next().filter(|i| i.kind == 1).map(|i| i.text.clone()).unwrap_or_default();
-                let picture = of.next().filter(|i| i.kind == 0).map(|i| i.picture.clone()).unwrap_or_default();
+                let text = of
+                    .next()
+                    .filter(|i| i.kind == 1)
+                    .map(|i| i.text.clone())
+                    .unwrap_or_default();
+                let picture = of
+                    .next()
+                    .filter(|i| i.kind == 0)
+                    .map(|i| i.picture.clone())
+                    .unwrap_or_default();
                 (g, text, picture)
             })
             .collect()
     }
     /// the text of the n-th item (from 1) of a list, or nothing
     pub fn text(items: &[Item], id: u32) -> &str {
-        items.iter().find(|i| i.id == id).map_or("", |i| i.text.as_str())
+        items
+            .iter()
+            .find(|i| i.id == id)
+            .map_or("", |i| i.text.as_str())
     }
 }
 
@@ -115,7 +143,10 @@ mod tests {
         assert_eq!(b.apps[0].title, "Media");
         assert_eq!(b.apps[0].items[1].picture, "p.png");
         assert!(b.apps[0].items[0].selectable);
-        assert_eq!((b.notes[0].template, b.notes[0].title.as_str()), (21, "Hello"));
+        assert_eq!(
+            (b.notes[0].template, b.notes[0].title.as_str()),
+            (21, "Hello")
+        );
         assert_eq!(Board::parse("rubbish\n\n\tx"), Board::default());
     }
 }

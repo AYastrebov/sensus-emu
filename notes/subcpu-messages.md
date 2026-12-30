@@ -193,3 +193,13 @@ from then on at every change and once a second without one.
 3. Whether the `71 07` timer runs; what `85 07`, `71 42 01 00`, `59 82 03`, `9c 01` mean to the vehicle
    processor.
 4. When a real vehicle processor sends `A288`, and how often the speed messages.
+
+## The car configuration and the head-up display's settings (2026-12-30)
+
+- `0281`, to the unit: the car configuration in frames (`frame, frames, records, 8-byte records`); the unit takes
+  it once per start. The stand-in sends it at the start when `car_config` is set. Layout, what the unit does with
+  it and what it does not: `car-config.md`.
+- `B600`, `B601`, `B602`, `B603`, from the unit: the head-up display's settings (on/off and what it shows). Sent
+  at the start and at a change in the menu, only when the car configuration has a head-up display (**PC**). The
+  stand-in does not answer them; their bytes are **open**. An app must never send them: they change the car's
+  settings or start a calibration.

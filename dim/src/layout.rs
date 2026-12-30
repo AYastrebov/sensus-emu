@@ -32,11 +32,21 @@ struct L {
 }
 
 fn floats(v: Option<&str>) -> Vec<f32> {
-    v.map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default()
+    v.map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+        .unwrap_or_default()
 }
 
-fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<Vec<String>, Vec<(String, String)>>) -> L {
-    let num = |k: &str, d: u8| prop(&n.props, k).and_then(|v| v.parse::<u8>().ok()).unwrap_or(d);
+fn build(
+    stage: &mut Stage,
+    n: &Node,
+    path: &mut Vec<String>,
+    widgets: &HashMap<Vec<String>, Vec<(String, String)>>,
+) -> L {
+    let num = |k: &str, d: u8| {
+        prop(&n.props, k)
+            .and_then(|v| v.parse::<u8>().ok())
+            .unwrap_or(d)
+    };
     let m = floats(prop(&n.props, "Margin"));
     let s = floats(prop(&n.props, "Size"));
     let mut l = L {
@@ -46,8 +56,16 @@ fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<
         py: n.py,
         rect: None,
         stated: n.brect.is_some(),
-        margin: if m.len() == 4 { [m[0], m[1], m[2], m[3]] } else { [0.0; 4] },
-        size: if s.len() == 2 { [s[0], s[1]] } else { [-1.0, -1.0] },
+        margin: if m.len() == 4 {
+            [m[0], m[1], m[2], m[3]]
+        } else {
+            [0.0; 4]
+        },
+        size: if s.len() == 2 {
+            [s[0], s[1]]
+        } else {
+            [-1.0, -1.0]
+        },
         // 0 start, 1 middle, 2 end, 3 stretch; the middle where nothing is said
         align: [num("HorizontalAlignment", 1), num("VerticalAlignment", 1)],
         cell: (usize::from(num("Row", 0)), usize::from(num("Column", 0))),
@@ -63,14 +81,26 @@ fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<
         if let Some(e) = n.effects.first() {
             if e.class.contains("Text") {
                 let max = floats(prop(&e.props, "MaximumSize"));
-                let max = if max.len() == 2 { [max[0].max(0.0), max[1].max(0.0)] } else { [0.0, 0.0] };
+                let max = if max.len() == 2 {
+                    [max[0].max(0.0), max[1].max(0.0)]
+                } else {
+                    [0.0, 0.0]
+                };
                 l.rect = Some([0.0, 0.0, max[0], max[1]]);
                 if let Some(w) = widgets.get(path) {
                     let own = prop(w, "TruncationMethod").unwrap_or("4") == "4";
                     let inherit = prop(w, "InheritBrushProperties") == Some("1");
                     let size = if own {
-                        let style = prop(&e.props, "Style").unwrap_or("").trim_start_matches('/').trim_start_matches("TextStyle:").to_string();
-                        let (tw, th) = stage.fonts.measure(&stage.lib, &style, prop(&e.props, "Text").unwrap_or(""));
+                        let style = prop(&e.props, "Style")
+                            .unwrap_or("")
+                            .trim_start_matches('/')
+                            .trim_start_matches("TextStyle:")
+                            .to_string();
+                        let (tw, th) = stage.fonts.measure(
+                            &stage.lib,
+                            &style,
+                            prop(&e.props, "Text").unwrap_or(""),
+                        );
                         [tw, th]
                     } else if inherit {
                         max
@@ -78,11 +108,19 @@ fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<
                         let f = |k: &str| prop(w, k).and_then(|v| v.parse().ok()).unwrap_or(0.0);
                         [f("Width"), f("Height")]
                     };
-                    let h = if inherit { prop(&e.props, "HorizontalAlignment") } else { prop(w, "HorizontalAlignment") }.and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+                    let h = if inherit {
+                        prop(&e.props, "HorizontalAlignment")
+                    } else {
+                        prop(w, "HorizontalAlignment")
+                    }
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(0);
                     l.text = Some((size, if h > 2 { 0 } else { h }, own));
                 }
             } else if prop(&e.props, "Image").is_some() {
-                let (w, h) = stage.picture(e, 0).map_or((0.0, 0.0), |im| (im.w as f32, im.h as f32));
+                let (w, h) = stage
+                    .picture(e, 0)
+                    .map_or((0.0, 0.0), |im| (im.w as f32, im.h as f32));
                 l.rect = Some([0.0, 0.0, w, h]);
             } else {
                 l.rect = Some([0.0; 4]);
@@ -92,7 +130,11 @@ fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<
     if let Some(b) = n.brect {
         l.rect = Some(b);
     }
-    for c in n.children.iter().filter(|c| prop(&c.props, "Pooled").is_none()) {
+    for c in n
+        .children
+        .iter()
+        .filter(|c| prop(&c.props, "Pooled").is_none())
+    {
         path.push(c.name.clone());
         l.kids.push(build(stage, c, path, widgets));
         path.pop();
@@ -102,8 +144,22 @@ fn build(stage: &mut Stage, n: &Node, path: &mut Vec<String>, widgets: &HashMap<
 
 /// the pictures' box below a node, in the node's own space; nodes that are off count too
 fn bbox(n: &L, ox: f32, oy: f32) -> Option<[f32; 4]> {
-    let add = |a: Option<[f32; 4]>, b: [f32; 4]| Some(a.map_or(b, |a| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]));
-    let mut r = n.rect.and_then(|q| add(None, [ox + q[0], oy + q[1], ox + q[0] + q[2], oy + q[1] + q[3]]));
+    let add = |a: Option<[f32; 4]>, b: [f32; 4]| {
+        Some(a.map_or(b, |a| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        }))
+    };
+    let mut r = n.rect.and_then(|q| {
+        add(
+            None,
+            [ox + q[0], oy + q[1], ox + q[0] + q[2], oy + q[1] + q[3]],
+        )
+    });
     if n.stated {
         return r;
     }
@@ -116,16 +172,38 @@ fn bbox(n: &L, ox: f32, oy: f32) -> Option<[f32; 4]> {
 }
 
 fn client(n: &L) -> [f32; 2] {
-    [n.pref[0] + n.margin[0] + n.margin[2], n.pref[1] + n.margin[1] + n.margin[3]]
+    [
+        n.pref[0] + n.margin[0] + n.margin[2],
+        n.pref[1] + n.margin[1] + n.margin[3],
+    ]
 }
 
 fn measure(n: &mut L, avail: [f32; 2]) {
     let inner = [
-        if n.size[0] >= 0.0 { n.size[0] } else { avail[0] - (n.margin[0] + n.margin[2]) },
-        if n.size[1] >= 0.0 { n.size[1] } else { avail[1] - (n.margin[1] + n.margin[3]) },
+        if n.size[0] >= 0.0 {
+            n.size[0]
+        } else {
+            avail[0] - (n.margin[0] + n.margin[2])
+        },
+        if n.size[1] >= 0.0 {
+            n.size[1]
+        } else {
+            avail[1] - (n.margin[1] + n.margin[3])
+        },
     ];
     let d = on_measure(n, inner);
-    n.pref = [if n.size[0] >= 0.0 { n.size[0] } else { d[0].max(0.0) }, if n.size[1] >= 0.0 { n.size[1] } else { d[1].max(0.0) }];
+    n.pref = [
+        if n.size[0] >= 0.0 {
+            n.size[0]
+        } else {
+            d[0].max(0.0)
+        },
+        if n.size[1] >= 0.0 {
+            n.size[1]
+        } else {
+            d[1].max(0.0)
+        },
+    ];
 }
 
 fn on_measure(n: &mut L, avail: [f32; 2]) -> [f32; 2] {
@@ -143,7 +221,11 @@ fn on_measure(n: &mut L, avail: [f32; 2]) -> [f32; 2] {
                 most = most.max(c[1 - o]);
                 a[o] -= c[o];
             }
-            if o == 0 { [total, most] } else { [most, total] }
+            if o == 0 {
+                [total, most]
+            } else {
+                [most, total]
+            }
         }
         3 => {
             let mut m = [0.0f32; 2];
@@ -188,9 +270,21 @@ fn arrange(n: &mut L, rect: [f32; 4], root: bool) {
     if !root {
         let m = n.margin;
         (r[0], r[1]) = (0.0, 0.0);
-        let w = if rect[2] < BIG { rect[2] - (m[0] + m[2]) } else { n.pref[0] };
-        let h = if rect[3] < BIG { rect[3] - (m[1] + m[3]) } else { n.pref[1] };
-        align([rect[0] + m[0], rect[1] + m[1], w.max(0.0), h.max(0.0)], &mut r, n.align);
+        let w = if rect[2] < BIG {
+            rect[2] - (m[0] + m[2])
+        } else {
+            n.pref[0]
+        };
+        let h = if rect[3] < BIG {
+            rect[3] - (m[1] + m[3])
+        } else {
+            n.pref[1]
+        };
+        align(
+            [rect[0] + m[0], rect[1] + m[1], w.max(0.0), h.max(0.0)],
+            &mut r,
+            n.align,
+        );
     }
     on_arrange(n, r);
 }
@@ -203,7 +297,10 @@ fn on_arrange(n: &mut L, rect: [f32; 4]) {
     match n.lay {
         4 => {
             let own = client(n);
-            let (mut remw, mut remh) = (if rect[2] < BIG { rect[2] } else { own[0] }, if rect[3] < BIG { rect[3] } else { own[1] });
+            let (mut remw, mut remh) = (
+                if rect[2] < BIG { rect[2] } else { own[0] },
+                if rect[3] < BIG { rect[3] } else { own[1] },
+            );
             let (mut x, mut y) = (0.0f32, 0.0f32);
             let across = n.orient == 0;
             for k in &mut n.kids {
@@ -234,7 +331,16 @@ fn on_arrange(n: &mut L, rect: [f32; 4]) {
             for k in &mut n.kids {
                 let (r, c) = k.cell;
                 if r < rows.len() && c < cols.len() {
-                    arrange(k, [cols[..c].iter().sum(), rows[..r].iter().sum(), cols[c], rows[r]], false);
+                    arrange(
+                        k,
+                        [
+                            cols[..c].iter().sum(),
+                            rows[..r].iter().sum(),
+                            cols[c],
+                            rows[r],
+                        ],
+                        false,
+                    );
                 }
             }
             (n.x, n.y) = (rect[0], rect[1]);
@@ -258,9 +364,16 @@ fn back(l: &L, n: &mut Node, root: bool) {
     if let (Some((size, _, true)), Some(e)) = (l.text, n.effects.first_mut()) {
         // the widget makes the brush's box the text's own size: the text then starts at the node
         e.props.retain(|p| p.0 != "MaximumSize");
-        e.props.push(("MaximumSize".into(), format!("{},{}", size[0].max(0.0), size[1].max(0.0))));
+        e.props.push((
+            "MaximumSize".into(),
+            format!("{},{}", size[0].max(0.0), size[1].max(0.0)),
+        ));
     }
-    for (lk, nk) in l.kids.iter().zip(n.children.iter_mut().filter(|c| prop(&c.props, "Pooled").is_none())) {
+    for (lk, nk) in l.kids.iter().zip(
+        n.children
+            .iter_mut()
+            .filter(|c| prop(&c.props, "Pooled").is_none()),
+    ) {
         back(lk, nk, false);
     }
 }
@@ -280,16 +393,36 @@ pub fn run(stage: &mut Stage) {
             }
         }
         for w in widgets.iter().filter(|w| w.class == "LayoutWidget2D") {
-            let Some((sc, steps)) = prop(&w.props, "LayoutGroupNode").and_then(scene::split_path) else { continue };
+            let Some((sc, steps)) = prop(&w.props, "LayoutGroupNode").and_then(scene::split_path)
+            else {
+                continue;
+            };
             // one group of the library does not come out as stored by these rules (the ledger: unexplained)
-            if steps.last().is_some_and(|s| s == "Group_ExtendedRangeLayout") {
+            if steps
+                .last()
+                .is_some_and(|s| s == "Group_ExtendedRangeLayout")
+            {
                 continue;
             }
-            let Some(group) = stage.scenes.get_mut(&sc).and_then(|s| s.root.find(&steps)).map(|n| n.clone()) else { continue };
-            let here: HashMap<Vec<String>, Vec<(String, String)>> = texts.iter().filter(|(k, _)| k.0 == sc).map(|(k, v)| (k.1.clone(), v.clone())).collect();
+            let Some(group) = stage
+                .scenes
+                .get_mut(&sc)
+                .and_then(|s| s.root.find(&steps))
+                .map(|n| n.clone())
+            else {
+                continue;
+            };
+            let here: HashMap<Vec<String>, Vec<(String, String)>> = texts
+                .iter()
+                .filter(|(k, _)| k.0 == sc)
+                .map(|(k, v)| (k.1.clone(), v.clone()))
+                .collect();
             let mut path = steps.clone();
             let mut l = build(stage, &group, &mut path, &here);
-            let avail = [if l.size[0] >= 0.0 { l.size[0] } else { BIG }, if l.size[1] >= 0.0 { l.size[1] } else { BIG }];
+            let avail = [
+                if l.size[0] >= 0.0 { l.size[0] } else { BIG },
+                if l.size[1] >= 0.0 { l.size[1] } else { BIG },
+            ];
             measure(&mut l, avail);
             let at = [l.x, l.y, avail[0], avail[1]];
             arrange(&mut l, at, true);

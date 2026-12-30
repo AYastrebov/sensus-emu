@@ -17,7 +17,12 @@ pub fn at(c: &Channel, t: f32) -> Option<Vec<f32>> {
     let i = c.keys.windows(2).position(|w| w[0].0 < t && t <= w[1].0)?;
     let (a, b) = (&c.keys[i], &c.keys[i + 1]);
     let p = (t - a.0) / (b.0 - a.0);
-    let mix = |f: f32| a.1.iter().zip(&b.1).map(|(x, y)| x + (y - x) * f).collect::<Vec<f32>>();
+    let mix = |f: f32| {
+        a.1.iter()
+            .zip(&b.1)
+            .map(|(x, y)| x + (y - x) * f)
+            .collect::<Vec<f32>>()
+    };
     Some(match c.interp {
         0 => a.1.clone(),
         4 => {
@@ -34,23 +39,45 @@ pub fn at(c: &Channel, t: f32) -> Option<Vec<f32>> {
         }
         3 => {
             let mut pts: Vec<(f32, &Vec<f32>)> = vec![(a.0, &a.1)];
-            pts.extend(c.bezier.iter().filter(|k| k.0 > a.0 && k.0 <= b.0).map(|k| (k.0, &k.1)));
+            pts.extend(
+                c.bezier
+                    .iter()
+                    .filter(|k| k.0 > a.0 && k.0 <= b.0)
+                    .map(|k| (k.0, &k.1)),
+            );
             pts.push((b.0, &b.1));
             if pts.len() == 2 {
                 return Some(mix(p));
             }
             // de Casteljau over (time, values); the parameter where the curve's time is t, by halving
             let point = |s: f32| -> (f32, Vec<f32>) {
-                let mut q: Vec<(f32, Vec<f32>)> = pts.iter().map(|(t, v)| (*t, (*v).clone())).collect();
+                let mut q: Vec<(f32, Vec<f32>)> =
+                    pts.iter().map(|(t, v)| (*t, (*v).clone())).collect();
                 while q.len() > 1 {
-                    q = q.windows(2).map(|w| (w[0].0 + (w[1].0 - w[0].0) * s, w[0].1.iter().zip(&w[1].1).map(|(x, y)| x + (y - x) * s).collect())).collect();
+                    q = q
+                        .windows(2)
+                        .map(|w| {
+                            (
+                                w[0].0 + (w[1].0 - w[0].0) * s,
+                                w[0].1
+                                    .iter()
+                                    .zip(&w[1].1)
+                                    .map(|(x, y)| x + (y - x) * s)
+                                    .collect(),
+                            )
+                        })
+                        .collect();
                 }
                 q.remove(0)
             };
             let (mut lo, mut hi) = (0.0f32, 1.0f32);
             for _ in 0..24 {
                 let mid = (lo + hi) / 2.0;
-                if point(mid).0 < t { lo = mid } else { hi = mid }
+                if point(mid).0 < t {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
             }
             point((lo + hi) / 2.0).1
         }
@@ -60,7 +87,11 @@ pub fn at(c: &Channel, t: f32) -> Option<Vec<f32>> {
 
 /// How long an animation runs, in ms (its item).
 pub fn duration(stage: &Stage, name: &str) -> f32 {
-    stage.lib.item(0x1100, name).and_then(|d| d.get(0x18..0x1c)).map_or(0.0, |b| u32::from_le_bytes(b.try_into().unwrap()) as f32)
+    stage
+        .lib
+        .item(0x1100, name)
+        .and_then(|d| d.get(0x18..0x1c))
+        .map_or(0.0, |b| u32::from_le_bytes(b.try_into().unwrap()) as f32)
 }
 
 /// Every animation whose name has `part` in it, set to its state at `t` ms (None: its end). Nodes are changed in
@@ -68,26 +99,61 @@ pub fn duration(stage: &Stage, name: &str) -> f32 {
 pub fn apply(stage: &mut Stage, part: &str, skip: &str, t: Option<f32>, values: &mut Values) {
     let names: Vec<String> = stage.scenes.keys().cloned().collect();
     for scene_name in names {
-        let anims: Vec<(String, Vec<Channel>)> =
-            stage.scenes[&scene_name].anims.iter().filter(|a| a.0.contains(part) && (skip.is_empty() || !a.0.contains(skip))).cloned().collect();
+        let anims: Vec<(String, Vec<Channel>)> = stage.scenes[&scene_name]
+            .anims
+            .iter()
+            .filter(|a| a.0.contains(part) && (skip.is_empty() || !a.0.contains(skip)))
+            .cloned()
+            .collect();
         for (name, channels) in anims {
-            let t = t.unwrap_or_else(|| duration(stage, &name).max(channels.iter().filter_map(|c| c.keys.last().map(|k| k.0)).fold(0.0, f32::max)));
+            let t = t.unwrap_or_else(|| {
+                duration(stage, &name).max(
+                    channels
+                        .iter()
+                        .filter_map(|c| c.keys.last().map(|k| k.0))
+                        .fold(0.0, f32::max),
+                )
+            });
             for c in &channels {
                 let Some(v) = at(c, t) else { continue };
-                let Some((scene, path)) = scene::split_path(&c.path) else { continue };
+                let Some((scene, path)) = scene::split_path(&c.path) else {
+                    continue;
+                };
                 if c.prop_id == 100 {
-                    let key = format!("{}/{}", last(&scene), path.last().map_or("", |s| s.as_str()));
-                    values.numbers.insert(if c.prop == "Value" { key } else { format!("{key}.{}", c.prop) }, v[0]);
+                    let key = format!(
+                        "{}/{}",
+                        last(&scene),
+                        path.last().map_or("", |s| s.as_str())
+                    );
+                    values.numbers.insert(
+                        if c.prop == "Value" {
+                            key
+                        } else {
+                            format!("{key}.{}", c.prop)
+                        },
+                        v[0],
+                    );
                     continue;
                 }
                 if c.prop_id == 55 {
                     continue; // an effect's colour: not done
                 }
-                let Some(n) = stage.scenes.get_mut(&scene).and_then(|s| s.root.find(&path)) else {
-                    stage.notes.insert(format!("animation {}: no node {}", last(&name), c.path));
+                let Some(n) = stage
+                    .scenes
+                    .get_mut(&scene)
+                    .and_then(|s| s.root.find(&path))
+                else {
+                    stage
+                        .notes
+                        .insert(format!("animation {}: no node {}", last(&name), c.path));
                     continue;
                 };
-                let comp = |id: u32| c.comps.iter().position(|x| *x == id).and_then(|i| v.get(i).copied());
+                let comp = |id: u32| {
+                    c.comps
+                        .iter()
+                        .position(|x| *x == id)
+                        .and_then(|i| v.get(i).copied())
+                };
                 match c.prop_id {
                     50 => n.rot = v[0],
                     51 => {
@@ -133,21 +199,49 @@ mod tests {
     use super::*;
     fn ch(interp: u32, keys: &[(f32, f32)], bez: &[(f32, f32)]) -> Channel {
         let k = |l: &[(f32, f32)]| l.iter().map(|(t, v)| (*t, vec![*v])).collect();
-        Channel { path: String::new(), prop_id: 54, prop: String::new(), comps: vec![1], interp, ease: (interp == 4).then_some((2, 0, 0.0)), keys: k(keys), bezier: k(bez) }
+        Channel {
+            path: String::new(),
+            prop_id: 54,
+            prop: String::new(),
+            comps: vec![1],
+            interp,
+            ease: (interp == 4).then_some((2, 0, 0.0)),
+            keys: k(keys),
+            bezier: k(bez),
+        }
     }
     #[test]
     fn channels_by_the_engines_rules() {
         // a step holds the left key until after the right one's time, but the last key counts at its time
         let s = ch(0, &[(0.0, 0.0), (100.0, 1.0), (200.0, 0.0)], &[]);
-        assert_eq!((at(&s, 100.0).unwrap()[0], at(&s, 101.0).unwrap()[0], at(&s, 200.0).unwrap()[0]), (0.0, 1.0, 0.0));
-        assert_eq!(at(&ch(1, &[(10.0, 2.0), (20.0, 4.0)], &[]), 15.0).unwrap()[0], 3.0);
-        assert_eq!(at(&ch(1, &[(10.0, 2.0), (20.0, 4.0)], &[]), 0.0).unwrap()[0], 2.0);
+        assert_eq!(
+            (
+                at(&s, 100.0).unwrap()[0],
+                at(&s, 101.0).unwrap()[0],
+                at(&s, 200.0).unwrap()[0]
+            ),
+            (0.0, 1.0, 0.0)
+        );
+        assert_eq!(
+            at(&ch(1, &[(10.0, 2.0), (20.0, 4.0)], &[]), 15.0).unwrap()[0],
+            3.0
+        );
+        assert_eq!(
+            at(&ch(1, &[(10.0, 2.0), (20.0, 4.0)], &[]), 0.0).unwrap()[0],
+            2.0
+        );
         // in and out, cubic: slow at both ends, half in the middle
         let e = ch(4, &[(0.0, 0.0), (100.0, 1.0)], &[]);
         assert!((at(&e, 50.0).unwrap()[0] - 0.5).abs() < 1e-5 && at(&e, 25.0).unwrap()[0] < 0.1);
         // a Bezier without control points is a line; with the usual soft start it lags behind the line
-        assert!((at(&ch(3, &[(0.0, 0.0), (200.0, 1.0)], &[]), 50.0).unwrap()[0] - 0.25).abs() < 1e-5);
-        let b = at(&ch(3, &[(0.0, 0.0), (200.0, 1.0)], &[(84.0, 0.0), (200.0, 1.0)]), 100.0).unwrap()[0];
+        assert!(
+            (at(&ch(3, &[(0.0, 0.0), (200.0, 1.0)], &[]), 50.0).unwrap()[0] - 0.25).abs() < 1e-5
+        );
+        let b = at(
+            &ch(3, &[(0.0, 0.0), (200.0, 1.0)], &[(84.0, 0.0), (200.0, 1.0)]),
+            100.0,
+        )
+        .unwrap()[0];
         assert!(b > 0.0 && b < 0.5, "{b}");
     }
 }

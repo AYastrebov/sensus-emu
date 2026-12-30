@@ -41,11 +41,24 @@ impl Mat {
             return None;
         }
         let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
-        Some(Mat([a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])]))
+        Some(Mat([
+            a,
+            b,
+            c,
+            d,
+            -(a * m[4] + c * m[5]),
+            -(b * m[4] + d * m[5]),
+        ]))
     }
     fn plain_shift(self) -> Option<(i32, i32)> {
         let m = self.0;
-        (m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 && m[4].fract() == 0.0 && m[5].fract() == 0.0).then_some((m[4] as i32, m[5] as i32))
+        (m[0] == 1.0
+            && m[1] == 0.0
+            && m[2] == 0.0
+            && m[3] == 1.0
+            && m[4].fract() == 0.0
+            && m[5].fract() == 0.0)
+            .then_some((m[4] as i32, m[5] as i32))
     }
 }
 
@@ -75,7 +88,15 @@ impl Blend {
     pub const OVER: Blend = Blend([1, 5, 1, 5]);
     pub fn of(props: &[(String, String)]) -> Blend {
         let mut b = Blend::PLAIN;
-        for (i, k) in ["ColorBlendFactorSrc", "ColorBlendFactorDst", "AlphaBlendFactorSrc", "AlphaBlendFactorDst"].iter().enumerate() {
+        for (i, k) in [
+            "ColorBlendFactorSrc",
+            "ColorBlendFactorDst",
+            "AlphaBlendFactorSrc",
+            "AlphaBlendFactorDst",
+        ]
+        .iter()
+        .enumerate()
+        {
             if let Some(v) = prop(props, k).and_then(|v| v.parse().ok()) {
                 b.0[i] = v;
             }
@@ -102,17 +123,38 @@ fn factor(code: u8, cs: f32, a_s: f32, cd: f32, ad: f32) -> f32 {
 }
 
 /// `src` onto `dst` through `m`, times a colour, inside `clip`; `mask`: the coverage of each pixel of dst
-fn blit(dst: &mut Image, src: &Image, m: Mat, tint: [f32; 4], blend: Blend, clip: Clip, mask: Option<&[f32]>) {
-    let (x0, y0, x1, y1) = (clip.x0.max(0), clip.y0.max(0), clip.x1.min(dst.w as i32), clip.y1.min(dst.h as i32));
+fn blit(
+    dst: &mut Image,
+    src: &Image,
+    m: Mat,
+    tint: [f32; 4],
+    blend: Blend,
+    clip: Clip,
+    mask: Option<&[f32]>,
+) {
+    let (x0, y0, x1, y1) = (
+        clip.x0.max(0),
+        clip.y0.max(0),
+        clip.x1.min(dst.w as i32),
+        clip.y1.min(dst.h as i32),
+    );
     let b = blend.0;
     let over = |d: &mut [f32; 4], s: [f32; 4], k: f32| {
-        let s = [s[0] * tint[0], s[1] * tint[1], s[2] * tint[2], s[3] * tint[3] * k];
+        let s = [
+            s[0] * tint[0],
+            s[1] * tint[1],
+            s[2] * tint[2],
+            s[3] * tint[3] * k,
+        ];
         let (a_s, ad) = (s[3], d[3]);
         let mut out = [0.0; 4];
         for i in 0..3 {
-            out[i] = (s[i] * factor(b[0], s[i], a_s, d[i], ad) + d[i] * factor(b[1], s[i], a_s, d[i], ad)).clamp(0.0, 1.0);
+            out[i] = (s[i] * factor(b[0], s[i], a_s, d[i], ad)
+                + d[i] * factor(b[1], s[i], a_s, d[i], ad))
+            .clamp(0.0, 1.0);
         }
-        out[3] = (a_s * factor(b[2], a_s, a_s, ad, ad) + ad * factor(b[3], a_s, a_s, ad, ad)).clamp(0.0, 1.0);
+        out[3] = (a_s * factor(b[2], a_s, a_s, ad, ad) + ad * factor(b[3], a_s, a_s, ad, ad))
+            .clamp(0.0, 1.0);
         *d = out;
     };
     if let Some((dx, dy)) = m.plain_shift() {
@@ -139,7 +181,11 @@ fn blit(dst: &mut Image, src: &Image, m: Mat, tint: [f32; 4], blend: Blend, clip
     let by0 = corners.iter().map(|c| c.1).fold(f32::MAX, f32::min).floor() as i32;
     let by1 = corners.iter().map(|c| c.1).fold(f32::MIN, f32::max).ceil() as i32;
     let get = |x: i32, y: i32| -> [f32; 4] {
-        if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 { [0.0; 4] } else { src.px[y as usize * src.w + x as usize] }
+        if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 {
+            [0.0; 4]
+        } else {
+            src.px[y as usize * src.w + x as usize]
+        }
     };
     for y in by0.max(y0)..by1.min(y1) {
         for x in bx0.max(x0)..bx1.min(x1) {
@@ -152,10 +198,16 @@ fn blit(dst: &mut Image, src: &Image, m: Mat, tint: [f32; 4], blend: Blend, clip
             let (iu, iv) = (u.floor(), v.floor());
             let (fu, fv) = (u - iu, v - iv);
             let (iu, iv) = (iu as i32, iv as i32);
-            let (p00, p10, p01, p11) = (get(iu, iv), get(iu + 1, iv), get(iu, iv + 1), get(iu + 1, iv + 1));
+            let (p00, p10, p01, p11) = (
+                get(iu, iv),
+                get(iu + 1, iv),
+                get(iu, iv + 1),
+                get(iu + 1, iv + 1),
+            );
             let mut s = [0.0; 4];
             for k in 0..4 {
-                s[k] = (p00[k] * (1.0 - fu) + p10[k] * fu) * (1.0 - fv) + (p01[k] * (1.0 - fu) + p11[k] * fu) * fv;
+                s[k] = (p00[k] * (1.0 - fu) + p10[k] * fu) * (1.0 - fv)
+                    + (p01[k] * (1.0 - fu) + p11[k] * fu) * fv;
             }
             {
                 let i = y as usize * dst.w + x as usize;
@@ -198,13 +250,31 @@ pub struct Stage {
 }
 
 fn nums(text: &str) -> Vec<f32> {
-    text.split(',').filter_map(|t| t.trim().parse().ok()).collect()
+    text.split(',')
+        .filter_map(|t| t.trim().parse().ok())
+        .collect()
 }
 
 impl Stage {
     /// `fonts`: the library with the fonts (another partition of the display); without it no text is drawn
     pub fn new(lib: Lib, fonts: Option<Lib>) -> Res<Stage> {
-        let mut st = Stage { fonts: crate::text::Fonts::new(fonts), lib, scenes: HashMap::new(), bitmaps: HashMap::new(), targets: HashMap::new(), done: HashMap::new(), given: HashMap::new(), notes: Default::default(), shown: None, video: None, kept: HashMap::new(), keys: HashMap::new(), key_busy: Default::default(), scene_keys: HashMap::new(), drawn: 0 };
+        let mut st = Stage {
+            fonts: crate::text::Fonts::new(fonts),
+            lib,
+            scenes: HashMap::new(),
+            bitmaps: HashMap::new(),
+            targets: HashMap::new(),
+            done: HashMap::new(),
+            given: HashMap::new(),
+            notes: Default::default(),
+            shown: None,
+            video: None,
+            kept: HashMap::new(),
+            keys: HashMap::new(),
+            key_busy: Default::default(),
+            scene_keys: HashMap::new(),
+            drawn: 0,
+        };
         for ty in [SCENE, COMPOSITE] {
             let names: Vec<String> = st.lib.names_of(ty).iter().map(|s| s.to_string()).collect();
             for name in names {
@@ -218,13 +288,27 @@ impl Stage {
                 }
             }
         }
-        let names: Vec<String> = st.lib.names_of(TARGET).iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = st
+            .lib
+            .names_of(TARGET)
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         for name in names {
             let d = st.lib.item(TARGET, &name).unwrap();
-            let u = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+            let u = |o: usize| {
+                d.get(o..o + 4)
+                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                    .unwrap_or(0)
+            };
             let text = |o: usize| {
-                let n = d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).unwrap_or(0);
-                d.get(o + 2..o + 1 + n).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default()
+                let n = d
+                    .get(o..o + 2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+                    .unwrap_or(0);
+                d.get(o + 2..o + 1 + n)
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .unwrap_or_default()
             };
             let mut props = vec![];
             let count = u(0x20) as usize;
@@ -232,8 +316,17 @@ impl Stage {
                 props.push((st.lib.name(u(0x24 + 8 * i)), text(u(0x28 + 8 * i) as usize)));
             }
             let lo = u(0x1c) as usize;
-            let cameras = (0..(u(lo + 4) as usize).min(64)).map(|i| text(u(lo + 8 + 4 * i) as usize)).collect();
-            st.targets.insert(name, Target { class: st.lib.name(u(12)), props, cameras });
+            let cameras = (0..(u(lo + 4) as usize).min(64))
+                .map(|i| text(u(lo + 8 + 4 * i) as usize))
+                .collect();
+            st.targets.insert(
+                name,
+                Target {
+                    class: st.lib.name(u(12)),
+                    props,
+                    cameras,
+                },
+            );
         }
         Ok(st)
     }
@@ -243,7 +336,11 @@ impl Stage {
             return Some(g.clone());
         }
         if !self.bitmaps.contains_key(name) {
-            let im = self.lib.item(BITMAP, name).and_then(|d| bitmap::decode(d).ok()).map(Rc::new);
+            let im = self
+                .lib
+                .item(BITMAP, name)
+                .and_then(|d| bitmap::decode(d).ok())
+                .map(Rc::new);
             if im.is_none() {
                 self.notes.insert(format!("no bitmap {name}"));
             }
@@ -255,7 +352,13 @@ impl Stage {
     pub fn target_size(&self, name: &str) -> Option<(usize, usize, i32, i32, i32)> {
         let t = self.targets.get(name)?;
         let n = |k: &str| prop(&t.props, k).and_then(|v| v.parse::<f32>().ok());
-        Some((n("Width")? as usize, n("Height")? as usize, n("X").unwrap_or(0.0) as i32, n("Y").unwrap_or(0.0) as i32, n("Layer").unwrap_or(0.0) as i32))
+        Some((
+            n("Width")? as usize,
+            n("Height")? as usize,
+            n("X").unwrap_or(0.0) as i32,
+            n("Y").unwrap_or(0.0) as i32,
+            n("Layer").unwrap_or(0.0) as i32,
+        ))
     }
 
     /// a new frame: every render target is drawn again when next asked for
@@ -273,13 +376,32 @@ impl Stage {
             return k.clone();
         }
         use std::hash::{Hash, Hasher};
-        fn walk(n: &Node, h: &mut std::collections::hash_map::DefaultHasher, uses: &mut Vec<String>) {
-            (n.kind, &n.name, n.x.to_bits(), n.y.to_bits(), n.rot.to_bits(), n.sx.to_bits(), n.sy.to_bits(), n.px.to_bits(), n.py.to_bits(), n.enabled, n.order).hash(h);
+        fn walk(
+            n: &Node,
+            h: &mut std::collections::hash_map::DefaultHasher,
+            uses: &mut Vec<String>,
+        ) {
+            (
+                n.kind,
+                &n.name,
+                n.x.to_bits(),
+                n.y.to_bits(),
+                n.rot.to_bits(),
+                n.sx.to_bits(),
+                n.sy.to_bits(),
+                n.px.to_bits(),
+                n.py.to_bits(),
+                n.enabled,
+                n.order,
+            )
+                .hash(h);
             n.props.hash(h);
             for e in &n.effects {
                 e.class.hash(h);
                 e.props.hash(h);
-                if let Some(("RenderTarget", t)) = prop(&e.props, "Image").and_then(|i| i.trim_start_matches('/').split_once(':')) {
+                if let Some(("RenderTarget", t)) =
+                    prop(&e.props, "Image").and_then(|i| i.trim_start_matches('/').split_once(':'))
+                {
                     uses.push(t.to_string());
                 }
             }
@@ -311,9 +433,20 @@ impl Stage {
             return h.finish();
         }
         {
-            for path in self.targets.get(name).map(|t| t.cameras.clone()).unwrap_or_default() {
-                let Some((scene_name, _)) = scene::split_path(&path) else { continue };
-                if self.shown.as_ref().is_some_and(|s| !s.contains(scene::last(&scene_name))) {
+            for path in self
+                .targets
+                .get(name)
+                .map(|t| t.cameras.clone())
+                .unwrap_or_default()
+            {
+                let Some((scene_name, _)) = scene::split_path(&path) else {
+                    continue;
+                };
+                if self
+                    .shown
+                    .as_ref()
+                    .is_some_and(|s| !s.contains(scene::last(&scene_name)))
+                {
                     continue;
                 }
                 let (k, uses) = self.scene_key(&scene_name);
@@ -337,7 +470,8 @@ impl Stage {
             return Some(d.clone());
         }
         if depth > 12 {
-            self.notes.insert(format!("render target {name} draws itself"));
+            self.notes
+                .insert(format!("render target {name} draws itself"));
             return None;
         }
         let key = self.key_of(name, depth);
@@ -374,7 +508,9 @@ impl Stage {
 
     /// what one camera sees, into its viewport of `dst`
     fn camera(&mut self, dst: &mut Image, path: &str, depth: u32) {
-        let Some((scene_name, steps)) = scene::split_path(path) else { return };
+        let Some((scene_name, steps)) = scene::split_path(path) else {
+            return;
+        };
         let Some(sc) = self.scenes.get(&scene_name).cloned() else {
             self.notes.insert(format!("no scene {scene_name}"));
             return;
@@ -394,13 +530,25 @@ impl Stage {
             return;
         }
         // a scene is a view: the state machine shows or hides it as a whole
-        if self.shown.as_ref().is_some_and(|s| !s.contains(scene::last(&scene_name))) {
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|s| !s.contains(scene::last(&scene_name)))
+        {
             return;
         }
         let (cx, cy) = m.at(0.0, 0.0);
         let vp = node.viewport;
-        let (vw, vh) = (if vp[2] < 0.0 { dst.w as f32 } else { vp[2] }, if vp[3] < 0.0 { dst.h as f32 } else { vp[3] });
-        let clip = Clip { x0: vp[0] as i32, y0: vp[1] as i32, x1: (vp[0] + vw) as i32, y1: (vp[1] + vh) as i32 };
+        let (vw, vh) = (
+            if vp[2] < 0.0 { dst.w as f32 } else { vp[2] },
+            if vp[3] < 0.0 { dst.h as f32 } else { vp[3] },
+        );
+        let clip = Clip {
+            x0: vp[0] as i32,
+            y0: vp[1] as i32,
+            x1: (vp[0] + vw) as i32,
+            y1: (vp[1] + vh) as i32,
+        };
         let view = Mat::shift(vp[0] - cx, vp[1] - cy);
         if node.clear {
             // read: the viewport is cleared to the camera's clear colour, which is 0,0,0,0 for all of them
@@ -412,12 +560,21 @@ impl Stage {
         }
         // the scene's render nodes, the furthest first (inferred: the higher order number is further back)
         let mut list: Vec<(u32, usize, Mat, f32, &Node, String)> = vec![];
-        fn gather<'a>(n: &'a Node, m: Mat, alpha: f32, path: String, list: &mut Vec<(u32, usize, Mat, f32, &'a Node, String)>) {
+        fn gather<'a>(
+            n: &'a Node,
+            m: Mat,
+            alpha: f32,
+            path: String,
+            list: &mut Vec<(u32, usize, Mat, f32, &'a Node, String)>,
+        ) {
             if !n.enabled {
                 return;
             }
             let m = m.then(local(n));
-            let alpha = alpha * prop(&n.props, "AlphaValue").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+            let alpha = alpha
+                * prop(&n.props, "AlphaValue")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(1.0);
             let path = format!("{path}/{}", n.name);
             if n.kind == RENDER {
                 list.push((n.order, list.len(), m, alpha, n, path.clone()));
@@ -432,7 +589,9 @@ impl Stage {
         list.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, _, m, alpha, n, npath) in list {
             // for looking into a picture: IHU_DIM_HIDE=name,name leaves render nodes out
-            if std::env::var("IHU_DIM_HIDE").is_ok_and(|h| h.split(',').any(|x| npath.ends_with(&format!("/{x}")))) {
+            if std::env::var("IHU_DIM_HIDE")
+                .is_ok_and(|h| h.split(',').any(|x| npath.ends_with(&format!("/{x}"))))
+            {
                 continue;
             }
             for e in &n.effects {
@@ -440,7 +599,11 @@ impl Stage {
                 // node is; the picture's alpha is cut by the mask's; outside the mask's rectangle the mask counts as
                 // OutsideMaskAlphaValue (that last part inferred)
                 let mut mask = None;
-                if let Some(mb) = prop(&e.props, "Mask").map(|v| v.trim_start_matches('/').trim_start_matches("Bitmap:").to_string()) {
+                if let Some(mb) = prop(&e.props, "Mask").map(|v| {
+                    v.trim_start_matches('/')
+                        .trim_start_matches("Bitmap:")
+                        .to_string()
+                }) {
                     let at = match prop(&e.props, "MaskNode").and_then(scene::split_path) {
                         Some((_, steps)) => {
                             let (mut mm, mut nd) = (view, Some(&sc.root));
@@ -455,14 +618,21 @@ impl Stage {
                         None => Some(m.at(0.0, 0.0)),
                     };
                     if let (Some((ax, ay)), Some(mi)) = (at, self.bitmap(&mb)) {
-                        let outside = prop(&e.props, "OutsideMaskAlphaValue").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+                        let outside = prop(&e.props, "OutsideMaskAlphaValue")
+                            .and_then(|v| v.parse::<f32>().ok())
+                            .unwrap_or(0.0);
                         let mut cover = vec![outside; dst.w * dst.h];
                         let (ax, ay) = (ax.round() as i32, ay.round() as i32);
                         for y in 0..mi.h as i32 {
                             for x in 0..mi.w as i32 {
                                 let (dx, dy) = (ax + x, ay + y);
-                                if dx >= 0 && dy >= 0 && (dx as usize) < dst.w && (dy as usize) < dst.h {
-                                    cover[dy as usize * dst.w + dx as usize] = mi.px[y as usize * mi.w + x as usize][3];
+                                if dx >= 0
+                                    && dy >= 0
+                                    && (dx as usize) < dst.w
+                                    && (dy as usize) < dst.h
+                                {
+                                    cover[dy as usize * dst.w + dx as usize] =
+                                        mi.px[y as usize * mi.w + x as usize][3];
                                 }
                             }
                         }
@@ -470,33 +640,74 @@ impl Stage {
                     }
                 }
                 if e.class.starts_with("SolidColor") {
-                    let (c, s) = (nums(prop(&e.props, "FillColor").unwrap_or("")), nums(prop(&e.props, "Size").unwrap_or("")));
+                    let (c, s) = (
+                        nums(prop(&e.props, "FillColor").unwrap_or("")),
+                        nums(prop(&e.props, "Size").unwrap_or("")),
+                    );
                     if c.len() == 4 && s.len() == 2 && c[3] > 0.0 {
-                        let mut fill = Image::new((s[0].round() as usize).clamp(1, 4096), (s[1].round() as usize).clamp(1, 4096));
+                        let mut fill = Image::new(
+                            (s[0].round() as usize).clamp(1, 4096),
+                            (s[1].round() as usize).clamp(1, 4096),
+                        );
                         for p in fill.px.iter_mut() {
                             *p = [c[0], c[1], c[2], c[3]];
                         }
-                        blit(dst, &fill, m, [1.0, 1.0, 1.0, alpha], Blend::of(&e.props), clip, mask.as_deref());
+                        blit(
+                            dst,
+                            &fill,
+                            m,
+                            [1.0, 1.0, 1.0, alpha],
+                            Blend::of(&e.props),
+                            clip,
+                            mask.as_deref(),
+                        );
                     }
                     continue;
                 }
                 if e.class.starts_with("Text") {
-                    let (Some(text), Some(style)) = (prop(&e.props, "Text"), prop(&e.props, "Style")) else { continue };
+                    let (Some(text), Some(style)) =
+                        (prop(&e.props, "Text"), prop(&e.props, "Style"))
+                    else {
+                        continue;
+                    };
                     if !self.fonts.there() {
-                        self.notes.insert("no font library: texts are not drawn".into());
+                        self.notes
+                            .insert("no font library: texts are not drawn".into());
                         continue;
                     }
-                    let style = style.trim_start_matches('/').trim_start_matches("TextStyle:");
+                    let style = style
+                        .trim_start_matches('/')
+                        .trim_start_matches("TextStyle:");
                     let size = nums(prop(&e.props, "MaximumSize").unwrap_or(""));
-                    let n = |k: &str| prop(&e.props, k).and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
-                    let place = crate::text::Place { w: size.first().copied().unwrap_or(0.0), h: size.get(1).copied().unwrap_or(0.0), across: n("HorizontalAlignment"), down: n("VerticalAlignment") };
+                    let n = |k: &str| {
+                        prop(&e.props, k)
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .unwrap_or(0)
+                    };
+                    let place = crate::text::Place {
+                        w: size.first().copied().unwrap_or(0.0),
+                        h: size.get(1).copied().unwrap_or(0.0),
+                        across: n("HorizontalAlignment"),
+                        down: n("VerticalAlignment"),
+                    };
                     let mut color = [1.0, 1.0, 1.0, alpha];
-                    if let Some(c) = prop(&e.props, "TextColor").map(nums).filter(|c| c.len() == 4) {
+                    if let Some(c) = prop(&e.props, "TextColor")
+                        .map(nums)
+                        .filter(|c| c.len() == 4)
+                    {
                         color = [c[0], c[1], c[2], c[3] * alpha];
                     }
                     match self.fonts.draw(&self.lib, style, text, color, place) {
                         Ok(Some((im, padx, pady))) => {
-                            blit(dst, &im, m.then(Mat::shift(-padx, -pady)), [1.0; 4], Blend::of(&e.props), clip, mask.as_deref());
+                            blit(
+                                dst,
+                                &im,
+                                m.then(Mat::shift(-padx, -pady)),
+                                [1.0; 4],
+                                Blend::of(&e.props),
+                                clip,
+                                mask.as_deref(),
+                            );
                         }
                         Ok(None) => {}
                         Err(why) => {
@@ -505,10 +716,16 @@ impl Stage {
                     }
                     continue;
                 }
-                let Some(im) = self.picture(e, depth) else { continue };
+                let Some(im) = self.picture(e, depth) else {
+                    continue;
+                };
                 let blend = Blend::of(&e.props);
                 // read: the brush without a colour (the render targets' pictures) does not take the nodes' AlphaValue
-                let alpha = if e.class == "BitmapBrushBlend" { 1.0 } else { alpha };
+                let alpha = if e.class == "BitmapBrushBlend" {
+                    1.0
+                } else {
+                    alpha
+                };
                 let mut tint = [1.0, 1.0, 1.0, alpha];
                 if let Some(c) = prop(&e.props, "Color").map(nums).filter(|c| c.len() == 4) {
                     tint = [c[0], c[1], c[2], c[3] * alpha];
@@ -536,7 +753,9 @@ impl Stage {
                 let key = format!("File:{path}");
                 if !self.bitmaps.contains_key(&key) {
                     let file = path.rsplit_once('|').map_or(path, |p| p.0);
-                    let im = bitmap::read_png(std::path::Path::new(file)).ok().map(Rc::new);
+                    let im = bitmap::read_png(std::path::Path::new(file))
+                        .ok()
+                        .map(Rc::new);
                     self.bitmaps.insert(key.clone(), im);
                 }
                 self.bitmaps[&key].clone()
@@ -554,7 +773,10 @@ impl Stage {
             .targets
             .iter()
             .filter(|(_, t)| t.class.contains("WindowSurface") && t.props.iter().all(|_| true))
-            .filter_map(|(n, _)| self.target_size(n).map(|(_, _, x, y, layer)| (layer, n.clone(), x, y)))
+            .filter_map(|(n, _)| {
+                self.target_size(n)
+                    .map(|(_, _, x, y, layer)| (layer, n.clone(), x, y))
+            })
             .collect();
         wins.retain(|w| self.lib.item(TARGET, &w.1).is_some() && self.display_of(&w.1) == display);
         wins.retain(|w| only.is_none_or(|o| o.contains(&scene::last(&w.1))));
@@ -566,19 +788,51 @@ impl Stage {
         }
         if let Some(v) = self.video.clone() {
             // read: Scene2D_VideoArea is one video widget of 640x480 at 400,28, unscaled
-            blit(&mut out, &v, Mat::shift(400.0, 28.0), [1.0; 4], Blend::OVER, Clip { x0: 400, y0: 28, x1: 1040, y1: 508 }, None);
+            blit(
+                &mut out,
+                &v,
+                Mat::shift(400.0, 28.0),
+                [1.0; 4],
+                Blend::OVER,
+                Clip {
+                    x0: 400,
+                    y0: 28,
+                    x1: 1040,
+                    y1: 508,
+                },
+                None,
+            );
         }
         for (_, name, x, y) in wins {
             if let Some(im) = self.target(&name, 0) {
-                blit(&mut out, &im, Mat::shift(x as f32, y as f32), [1.0; 4], Blend::OVER, Clip { x0: 0, y0: 0, x1: w as i32, y1: h as i32 }, None);
+                blit(
+                    &mut out,
+                    &im,
+                    Mat::shift(x as f32, y as f32),
+                    [1.0; 4],
+                    Blend::OVER,
+                    Clip {
+                        x0: 0,
+                        y0: 0,
+                        x1: w as i32,
+                        y1: h as i32,
+                    },
+                    None,
+                );
             }
         }
         out
     }
 
     fn display_of(&self, target: &str) -> String {
-        let Some(d) = self.lib.item(TARGET, target) else { return String::new() };
-        let u = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+        let Some(d) = self.lib.item(TARGET, target) else {
+            return String::new();
+        };
+        let u = |o: usize| {
+            d.get(o..o + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0)
+        };
         scene::last(&self.lib.name(u(0x14))).to_string()
     }
 }

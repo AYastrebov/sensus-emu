@@ -8,10 +8,13 @@
 use std::path::{Path, PathBuf};
 
 fn be32(d: &[u8], o: usize) -> Option<u32> {
-    d.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    d.get(o..o + 4)
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 fn le32(d: &[u8], o: usize) -> Result<u32, String> {
-    d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(|| "a container is cut short".to_string())
+    d.get(o..o + 4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .ok_or_else(|| "a container is cut short".to_string())
 }
 
 /// CRC-16/CCITT-FALSE, as a VBF stores it for each block
@@ -20,7 +23,11 @@ fn crc16(d: &[u8]) -> u16 {
     for &b in d {
         c ^= (b as u16) << 8;
         for _ in 0..8 {
-            c = if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 };
+            c = if c & 0x8000 != 0 {
+                (c << 1) ^ 0x1021
+            } else {
+                c << 1
+            };
         }
     }
     c
@@ -31,7 +38,11 @@ fn crc32(d: &[u8]) -> u32 {
     for &b in d {
         c ^= b as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 };
+            c = if c & 1 != 0 {
+                (c >> 1) ^ 0xedb8_8320
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -44,7 +55,9 @@ fn header_end(raw: &[u8]) -> Option<usize> {
     let mut depth = 0;
     while i < raw.len() {
         match raw[i] {
-            b'/' if raw.get(i + 1) == Some(&b'/') => i += raw[i..].iter().position(|&b| b == b'\n')?,
+            b'/' if raw.get(i + 1) == Some(&b'/') => {
+                i += raw[i..].iter().position(|&b| b == b'\n')?
+            }
             b'"' => i += 1 + raw[i + 1..].iter().position(|&b| b == b'"')?,
             b'{' => depth += 1,
             b'}' => {
@@ -70,7 +83,12 @@ fn field(head: &str, name: &str) -> Option<String> {
 /// The VBF's packing 0x10: a flag bit, 1 a byte as it is, 0 a place of 10 bits in a ring of 1024 bytes and a
 /// length of 4 bits (plus 2). The ring starts as zeros and is written from place 1; place 0 ends the data.
 fn unlzss(src: &[u8]) -> Vec<u8> {
-    let (mut out, mut ring, mut r, mut bit) = (Vec::with_capacity(src.len() * 2), [0u8; 1024], 1usize, 0usize);
+    let (mut out, mut ring, mut r, mut bit) = (
+        Vec::with_capacity(src.len() * 2),
+        [0u8; 1024],
+        1usize,
+        0usize,
+    );
     let total = src.len() * 8;
     let get = |k: usize, bit: &mut usize| -> Option<usize> {
         if *bit + k > total {
@@ -132,7 +150,8 @@ fn lz4(src: &[u8], out: &mut Vec<u8>) -> Result<(), String> {
         if i >= src.len() {
             break;
         }
-        let off = *src.get(i).ok_or_else(bad)? as usize | (*src.get(i + 1).ok_or_else(bad)? as usize) << 8;
+        let off = *src.get(i).ok_or_else(bad)? as usize
+            | (*src.get(i + 1).ok_or_else(bad)? as usize) << 8;
         i += 2;
         let mut ml = (t & 15) as usize;
         if ml == 15 {
@@ -171,7 +190,11 @@ fn uncmpf(d: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
         let row = 0x1c + 8 * i;
         let cut = || "a container is cut short".to_string();
         let r = d.get(row..row + 8).ok_or_else(cut)?;
-        let (block, page, pages) = (u16::from_le_bytes([r[0], r[1]]) as usize, r[2] as usize, r[3] as usize);
+        let (block, page, pages) = (
+            u16::from_le_bytes([r[0], r[1]]) as usize,
+            r[2] as usize,
+            r[3] as usize,
+        );
         let (o, want) = ((block * 64 + page) * PAGE, ENTRY.min(total - i * ENTRY));
         let lies = d.get(o..o + pages * PAGE).ok_or_else(cut)?;
         right += (crc32(lies) == le32(d, row + 4)?) as usize;
@@ -181,12 +204,17 @@ fn uncmpf(d: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
         }
         let (mut got, mut p) = (Vec::with_capacity(want), 0);
         while got.len() < want {
-            let n = lies.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).ok_or_else(cut)?;
+            let n = lies
+                .get(p..p + 2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+                .ok_or_else(cut)?;
             lz4(lies.get(p + 2..p + 2 + n).ok_or_else(cut)?, &mut got)?;
             p += 2 + n;
         }
         if got.len() != want {
-            return Err(format!("entry {i} of an asset container unpacks to a wrong size"));
+            return Err(format!(
+                "entry {i} of an asset container unpacks to a wrong size"
+            ));
         }
         out.extend_from_slice(&got);
     }
@@ -204,12 +232,16 @@ fn partition(address: u32) -> Option<&'static str> {
 }
 
 fn is(f: &Path, extension: &str) -> bool {
-    f.extension().is_some_and(|x| x.eq_ignore_ascii_case(extension))
+    f.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case(extension))
 }
 
 /// the .vbf files in a folder and in the folders below it, in the order of their names
 fn below(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> Result<(), String> {
-    let mut all: Vec<_> = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten().collect();
+    let mut all: Vec<_> = std::fs::read_dir(folder)
+        .map_err(|e| format!("{}: {e}", folder.display()))?
+        .flatten()
+        .collect();
     all.sort_by_key(|e| e.file_name());
     for e in all {
         // "._name" beside a file is a Mac's note about it, not the file; a link is not followed
@@ -240,7 +272,10 @@ fn update_files(given: &[String], scratch: &Path) -> Result<Vec<PathBuf>, String
         } else if is(path, "zip") {
             let to = scratch.join(i.to_string());
             std::fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
-            println!("{}: unpacking", path.file_name().unwrap_or_default().to_string_lossy());
+            println!(
+                "{}: unpacking",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            );
             // the .vbf files only, however they are written; an empty password, so that it never waits for one
             let done = std::process::Command::new("unzip")
                 .args(["-q", "-o", "-C", "-P", ""])
@@ -250,11 +285,18 @@ fn update_files(given: &[String], scratch: &Path) -> Result<Vec<PathBuf>, String
                 .arg(&to)
                 .stdin(std::process::Stdio::null())
                 .output()
-                .map_err(|e| format!("unzip: {e}: install it, or name the .vbf files themselves"))?;
+                .map_err(|e| {
+                    format!("unzip: {e}: install it, or name the .vbf files themselves")
+                })?;
             match done.status.code() {
                 Some(0) => {}
                 Some(11) => return Err(format!("{g}: no .vbf file in it")),
-                _ => return Err(format!("{g}: cannot be unpacked: {}", String::from_utf8_lossy(&done.stderr).trim())),
+                _ => {
+                    return Err(format!(
+                        "{g}: cannot be unpacked: {}",
+                        String::from_utf8_lossy(&done.stderr).trim()
+                    ))
+                }
             }
             below(&to, 8, &mut files)?;
         } else {
@@ -277,13 +319,16 @@ pub fn import(given: &[String], to: &Path) -> Result<(), String> {
     // beside the libraries: what is written there is moved into place, not copied
     let scratch = to.join(format!(".import-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
-    let done = update_files(given, &scratch).and_then(|files| libraries(&files, &scratch)).and_then(|made| {
-        for lib in made {
-            std::fs::rename(scratch.join(lib), to.join(lib)).map_err(|e| format!("{}: {e}", to.join(lib).display()))?;
-        }
-        println!("the display's assets are in {}", to.display());
-        Ok(())
-    });
+    let done = update_files(given, &scratch)
+        .and_then(|files| libraries(&files, &scratch))
+        .and_then(|made| {
+            for lib in made {
+                std::fs::rename(scratch.join(lib), to.join(lib))
+                    .map_err(|e| format!("{}: {e}", to.join(lib).display()))?;
+            }
+            println!("the display's assets are in {}", to.display());
+            Ok(())
+        });
     let _ = std::fs::remove_dir_all(&scratch);
     done
 }
@@ -293,24 +338,36 @@ fn libraries(files: &[PathBuf], to: &Path) -> Result<Vec<&'static str>, String> 
     let mut made = vec![];
     for f in files {
         let raw = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
-        let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = f
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         let Some(end) = header_end(&raw) else {
             println!("{name}: not a VBF file, left out");
             continue;
         };
         let head = String::from_utf8_lossy(&raw[..end]).to_string();
-        let packed = field(&head, "data_format_identifier").is_some_and(|v| v.trim_start_matches("0x").trim_start_matches('0') == "10");
+        let packed = field(&head, "data_format_identifier")
+            .is_some_and(|v| v.trim_start_matches("0x").trim_start_matches('0') == "10");
         let (mut at, mut any) = (end, false);
         while let (Some(address), Some(len)) = (be32(&raw, at), be32(&raw, at + 4)) {
-            let Some(data) = raw.get(at + 8..at + 8 + len as usize) else { break };
-            let stored = raw.get(at + 8 + len as usize..at + 10 + len as usize).map(|b| u16::from_be_bytes([b[0], b[1]]));
+            let Some(data) = raw.get(at + 8..at + 8 + len as usize) else {
+                break;
+            };
+            let stored = raw
+                .get(at + 8 + len as usize..at + 10 + len as usize)
+                .map(|b| u16::from_be_bytes([b[0], b[1]]));
             at += 10 + len as usize;
-            let Some(lib) = partition(address) else { continue };
+            let Some(lib) = partition(address) else {
+                continue;
+            };
             any = true;
             let plain = if packed { unlzss(data) } else { data.to_vec() };
             // the block's check is taken over what it holds once unpacked
             if stored != Some(crc16(&plain)) && stored != Some(crc16(data)) {
-                return Err(format!("{name}: the block at {address:#x} does not match its checksum: a damaged file"));
+                return Err(format!(
+                    "{name}: the block at {address:#x} does not match its checksum: a damaged file"
+                ));
             }
             let (library, right, count) = uncmpf(&plain).map_err(|e| format!("{name}: {e}"))?;
             if right != count {
@@ -318,7 +375,10 @@ fn libraries(files: &[PathBuf], to: &Path) -> Result<Vec<&'static str>, String> 
             }
             let file = to.join(lib);
             std::fs::write(&file, &library).map_err(|e| format!("{}: {e}", file.display()))?;
-            println!("{name}: {lib}, {} bytes, {count} entries, all checks right", library.len());
+            println!(
+                "{name}: {lib}, {} bytes, {count} entries, all checks right",
+                library.len()
+            );
             if !made.contains(&lib) {
                 made.push(lib);
             }
@@ -328,7 +388,14 @@ fn libraries(files: &[PathBuf], to: &Path) -> Result<Vec<&'static str>, String> 
         }
     }
     if !made.contains(&"swp5.lib") || !made.contains(&"swp7.lib") {
-        return Err(format!("these files gave {}: the scenes (swp5.lib) and the fonts (swp7.lib) are both needed", if made.is_empty() { "no library".to_string() } else { made.join(", ") }));
+        return Err(format!(
+            "these files gave {}: the scenes (swp5.lib) and the fonts (swp7.lib) are both needed",
+            if made.is_empty() {
+                "no library".to_string()
+            } else {
+                made.join(", ")
+            }
+        ));
     }
     Ok(made)
 }
@@ -342,7 +409,7 @@ mod tests {
         assert_eq!(crc16(b"123456789"), 0x29b1);
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
         // LZSS: a literal 'a' (1, 01100001), a copy from place 1 of length 2+1 (0, 0000000001, 0001), the end (0, place 0)
-        let bits = "1" .to_string() + "01100001" + "0" + "0000000001" + "0001" + "0" + "0000000000";
+        let bits = "1".to_string() + "01100001" + "0" + "0000000001" + "0001" + "0" + "0000000000";
         let mut bytes = vec![0u8; bits.len().div_ceil(8)];
         for (i, c) in bits.chars().enumerate() {
             bytes[i / 8] |= ((c == '1') as u8) << (7 - i % 8);
@@ -353,8 +420,18 @@ mod tests {
         lz4(&[0x20, b'a', b'b', 2, 0], &mut out).unwrap();
         assert_eq!(out, b"ababab");
         assert!(lz4(&[0x00, 9, 0], &mut vec![]).is_err());
-        assert_eq!(header_end(b"vbf_version = 2.6;\nheader { a = \"}\"; // }\n erase = { {1,2} }; }XX"), Some(63));
-        assert_eq!(field("sw_part_type = DATA;\n data_format_identifier = 0x10;", "data_format_identifier").as_deref(), Some("0x10"));
+        assert_eq!(
+            header_end(b"vbf_version = 2.6;\nheader { a = \"}\"; // }\n erase = { {1,2} }; }XX"),
+            Some(63)
+        );
+        assert_eq!(
+            field(
+                "sw_part_type = DATA;\n data_format_identifier = 0x10;",
+                "data_format_identifier"
+            )
+            .as_deref(),
+            Some("0x10")
+        );
         assert!(uncmpf(b"nope").is_err());
         assert_eq!(partition(0x1800_0000), Some("swp5.lib"));
     }
@@ -407,21 +484,40 @@ mod tests {
         let n = bad.len();
         bad[n - 100] ^= 1;
         std::fs::write(src.join("bad.vbf"), bad).unwrap();
-        assert!(import(&[text(&src.join("a.vbf")), text(&src.join("bad.vbf"))], &to).unwrap_err().contains("checksum"));
-        assert!(import(&[text(&src.join("a.vbf"))], &to).unwrap_err().contains("both needed"));
-        assert!(import(&[text(&src.join("other.txt"))], &to).is_err() && import(&[text(&src.join("none.vbf"))], &to).is_err());
+        assert!(
+            import(&[text(&src.join("a.vbf")), text(&src.join("bad.vbf"))], &to)
+                .unwrap_err()
+                .contains("checksum")
+        );
+        assert!(import(&[text(&src.join("a.vbf"))], &to)
+            .unwrap_err()
+            .contains("both needed"));
+        assert!(
+            import(&[text(&src.join("other.txt"))], &to).is_err()
+                && import(&[text(&src.join("none.vbf"))], &to).is_err()
+        );
         assert_eq!((first("swp5.lib"), first("swp7.lib")), (3, 2));
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 2);
 
         // a zip, where there is a program to make one
         std::fs::remove_file(src.join("bad.vbf")).unwrap();
-        let zip = |name: &str, what: &str| std::process::Command::new("zip").args(["-q", "-r", name, what]).current_dir(&dir).status().is_ok_and(|s| s.success());
+        let zip = |name: &str, what: &str| {
+            std::process::Command::new("zip")
+                .args(["-q", "-r", name, what])
+                .current_dir(&dir)
+                .status()
+                .is_ok_and(|s| s.success())
+        };
         if zip("all [1].zip", "with space") && zip("none.zip", "with space/deep/other.txt") {
             import(&[text(&dir.join("all [1].zip"))], &to).unwrap();
             assert_eq!((first("swp5.lib"), first("swp7.lib")), (4, 2));
-            assert!(import(&[text(&dir.join("none.zip"))], &to).unwrap_err().contains("no .vbf"));
+            assert!(import(&[text(&dir.join("none.zip"))], &to)
+                .unwrap_err()
+                .contains("no .vbf"));
             std::fs::write(dir.join("broken.zip"), b"not a zip").unwrap();
-            assert!(import(&[text(&dir.join("broken.zip"))], &to).unwrap_err().contains("cannot be unpacked"));
+            assert!(import(&[text(&dir.join("broken.zip"))], &to)
+                .unwrap_err()
+                .contains("cannot be unpacked"));
             assert_eq!(std::fs::read_dir(&to).unwrap().count(), 2);
         }
         std::fs::remove_dir_all(&dir).unwrap();

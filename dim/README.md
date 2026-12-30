@@ -22,6 +22,9 @@ Unit, "Driver display". `IHU_DIM_ASSETS` names another folder with the two libra
 ./ihu-dim frames OUT.ppm --board live       # no window: each new picture into the file (half size), keys as words on stdin; the panel uses it
 ./ihu-dim window --board live --map live       # the map view, with the unit's own 640x480 picture between the dials
 ./ihu-dim window --sweep --mode 3   # the needles' sweep of a start
+./ihu-dim window --hud --board live       # the head-up display's picture (480x240, shown twice its size), the unit's speed
+./ihu-dim render OUT.png --hud 2 --speed 87 --hud-turn "300 m|ARROW.png|LANES.png" --hud-cruise 3 --hud-set 110 --hud-gap 3
+./ihu-dim render OUT.png --hud 3 --speed 30 --mph --hud-call "Name|Answer|Decline"
 ./ihu-dim window --board live --menu          # with the app menu open; keys: M opens and closes it, arrows, Enter
 ./ihu-dim render OUT.png --menu 1:2 --apps "Media:FM,TuneIn,Spotify;Phone:Recent,Contacts"   # a menu by hand
 ./ihu-dim render OUT.png --playing "Title|Artist|Album|Station" --note "Stopwatch|Lap 3: 01:23.4"   # texts by hand
@@ -42,6 +45,15 @@ stand-in for the display writes; its pictures from `dim/`), or by hand `--playin
 `--board live` is empty unless a unit runs in the run folder with its link to the display up (a display forgets its screens when the link ends); `--board last` shows whatever the folder's file says. A route in the unit switches to the map view by itself. `--raw` draws every window with all the library has switched on; `--target NAME` one render target; `-o FOLDER` the
 unit's run folder; `--timing` prints each frame's time. `IHU_DIM_HIDE=node,node` leaves render nodes out.
 
+The head-up display: `--hud [1|2|3]` draws the display's second screen in one of its three layouts (336x112, 436x177,
+352x143 inside 480x240; 2 when no number is given) in place of the 12-inch one, with `render`, `window` and `frames`.
+By hand: `--hud-turn "TEXT|ARROW.png|LANES.png"` (the pictures as the head unit would send them; the display expects
+273x148 without lanes, 273x104 with a 306x44 lane strip in layout 2, logs another size and draws it all the same),
+`--hud-call "NAME|LEFT|RIGHT"`, `--hud-cruise STATE` (1 cruise control, 2 limiter, 3, 4, 10, 11 adaptive, 5 traffic
+jam, 6..9 and 12..15 Pilot Assist), `--hud-set KMH`, `--hud-gap 1..5`, `--hud-alert 1..100`, `--hud-off`, and
+`--hud-mirror` for the picture as the glass gets it (left and right swapped). With `--board live` the turn is the
+head unit's items 8, 9, 10 of its turn message and the call its notification of template 1.
+
 ## How it is built
 
 | File | What |
@@ -53,6 +65,7 @@ unit's run folder; `--timing` prints each frame's time. `IHU_DIM_HIDE=node,node`
 | `layout.rs` | Candera's layout (stack, overlay, grid, default, text) for the groups of the layout widgets |
 | `widgets.rs` | what the widget classes do with a value: telltale, switcher, tube, text, picture, transformation |
 | `model.rs` | what shows when: the car's state to the scenes shown and the widgets' values, and the head unit's screens into the templates, rule by rule from the view controllers |
+| `hud.rs` | the head-up display: which of its scenes show and their widgets' values, from the display's HUD state machine and view controllers |
 | `board.rs` | the reader of the stand-in's `dim.state` |
 | `import.rs` | `ihu-dim import`: a display's update files (VBF) to the asset libraries: the VBF's LZSS, the flash container's LZ4, every checksum |
 
@@ -90,6 +103,24 @@ unit's run folder; `--timing` prints each frame's time. `IHU_DIM_HIDE=node,node`
   text shaping and cutting; the head-up display.
 - **Speed**: the first frame 0.15 s, then about 27 ms when only the needle moves (37 pictures a second), in software.
 - **Nothing here was compared with a real display.** `cargo test` in `dim/` has nine tests.
+
+## The head-up display (2026-12-30, PC)
+
+- **Drawn** (`src/hud.rs`): the three layouts; on and off; the mirror; speed in whole figures with km/h or mph, and
+  nothing when there is no speed; the turn's distance text, turn picture and lane strip, with the box chosen by
+  whether a lane strip came; an incoming call with the chosen button underlined, which hides the turn; in layouts 2
+  and 3 the cruise icon of each of the 15 states, the set speed (white, or grey when it stands by), the time gap's
+  one to five bars and the distance alert with its strength.
+- **Tried**: six states by hand (pictures looked at); beside a running unit the window showed its 64 km/h, and
+  the panel's own view followed its speed chips, changed layout and mirrored. The turn and the call never came from a unit.
+- **Ours, not the display's**: the cruise icon moves aside when there IS a number (the reading says when there is
+  none; only so the two clear each other); the icon is brought in by the end of its "from right" animation; the
+  call's button texts stand in the widget's box; the underline's width is estimated from the letters; turn and call
+  show whenever the unit sent one (in a car `GHUD_TBTMsg` and `GHUD_PhoneMsg` decide).
+- **Not done**: road signs, speed-limit number and the general tell-tales (so the sign beside the set speed too);
+  the cruise warnings; layout 1's cruise and distance block; the adjust scale, the calibration and test pictures;
+  the collision warning's window; every fade and slide; the steering wheel's keys on the call.
+- **Never compared with a real head-up display.**
 
 ## After a review of the code (2026-12-29)
 

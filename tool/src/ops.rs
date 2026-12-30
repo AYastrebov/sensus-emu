@@ -78,6 +78,7 @@ pub fn check(mut set: Settings, out: &Path) -> Res<u32> {
     let usual = Settings::default();
     (set.network, set.hard_disk, set.graphics, set.clock_after) = (usual.network, true, true, usual.clock_after);
     (set.disk, set.disk_is_dump, set.speed, set.route) = (String::new(), false, 0.0, String::new());
+    set.car_config.clear();
     let unit_name = set.unit.clone();
     let screen = out.join("screen.ppm");
     let _ = std::fs::remove_file(&screen);

@@ -12,9 +12,10 @@
 mod anim;
 mod assetlib;
 mod bitmap;
+mod board;
+mod hud;
 mod import;
 mod layout;
-mod board;
 mod model;
 mod render;
 mod scene;
@@ -27,39 +28,147 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // the emulator's folder: IHU_ROOT (the launcher sets it to its own folder), else three folders above this program
     // (dim/target/release), else where it was built
-    let root = std::env::var_os("IHU_ROOT").filter(|r| !r.is_empty()).map(PathBuf::from).or_else(|| {
-        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-        exe.ancestors().nth(4).filter(|r| r.join("dim/Cargo.toml").exists()).map(PathBuf::from)
-    });
+    let root = std::env::var_os("IHU_ROOT")
+        .filter(|r| !r.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+            exe.ancestors()
+                .nth(4)
+                .filter(|r| r.join("dim/Cargo.toml").exists())
+                .map(PathBuf::from)
+        });
     let root = root.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
-    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     // the display's two asset libraries: --lib and --fonts, or the folder IHU_DIM_ASSETS (swp5.lib, swp7.lib),
     // or dim/assets, where `ihu-dim import` puts them
-    let assets = std::env::var_os("IHU_DIM_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| root.join("dim/assets"));
+    let assets = std::env::var_os("IHU_DIM_ASSETS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("dim/assets"));
     if args.first().map(String::as_str) == Some("import") {
-        let to = flag("--to").map(PathBuf::from).unwrap_or_else(|| root.join("dim/assets"));
+        let to = flag("--to")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join("dim/assets"));
         // everything but --to and its folder
         let at = args.iter().position(|a| a == "--to").unwrap_or(args.len());
-        let files: Vec<String> = args.iter().enumerate().skip(1).filter(|(i, _)| *i != at && *i != at + 1).map(|(_, a)| a.clone()).collect();
+        let files: Vec<String> = args
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(i, _)| *i != at && *i != at + 1)
+            .map(|(_, a)| a.clone())
+            .collect();
         return import::import(&files, &to);
     }
-    let lib = flag("--lib").map(PathBuf::from).unwrap_or_else(|| assets.join("swp5.lib"));
+    let lib = flag("--lib")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| assets.join("swp5.lib"));
     if !lib.exists() {
         return Err(format!("no asset library at {}: make them from a driver display's update files with `ihu-dim import FILE ...` (.vbf files, a .zip or a folder), or name a folder that has swp5.lib and swp7.lib in IHU_DIM_ASSETS (dim/README.md)", lib.display()));
     }
     let has = |name: &str| args.iter().any(|a| a == name);
     // the emulated unit's run folder: its speed (speed.now) and its picture for the display (dim.ppm)
-    let run = flag("-o").map(PathBuf::from).unwrap_or_else(|| root.join("out"));
-    let map_file = flag("--map").map(|f| if f == "live" { run.join("dim.ppm") } else { PathBuf::from(f) });
+    let run = flag("-o")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("out"));
+    let map_file = flag("--map").map(|f| {
+        if f == "live" {
+            run.join("dim.ppm")
+        } else {
+            PathBuf::from(f)
+        }
+    });
     let num = |name: &str| flag(name).and_then(|v| v.parse::<f32>().ok());
     let raw = has("--raw");
     let windows: Option<&[&str]> = None;
+    // --hud [1|2|3]: the head-up display's picture (the display's second screen, 480x240) in place of the 12-inch
+    // one, in the layout of that number (1 small, 2 big, 3 the third; 2 when none is given)
+    let hud: Option<u8> = has("--hud").then(|| {
+        flag("--hud")
+            .and_then(|v| v.parse().ok())
+            .filter(|n| (1..=3).contains(n))
+            .unwrap_or(2)
+    });
+    // what the car says to the HUD, by hand: --hud-off, --hud-mirror (as the glass gets it), --hud-turn
+    // "TEXT|ARROW.png|LANES.png", --hud-call "NAME|LEFT|RIGHT", --hud-cruise STATE, --hud-set KMH, --hud-gap 1..5,
+    // --hud-alert 1..100; without --hud-turn and --hud-call the head unit's own turn and call show (--board live)
+    let hud_state = hud.map(|layout| {
+        let n = |name: &str| flag(name).and_then(|v| v.parse::<u32>().ok());
+        let whole = |f: String| {
+            if f.is_empty() {
+                f
+            } else {
+                std::path::absolute(&f)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or(f)
+            }
+        };
+        hud::Hud {
+            layout,
+            on: !has("--hud-off"),
+            unmirrored: !has("--hud-mirror"),
+            cruise: n("--hud-cruise").unwrap_or(0) as u8,
+            set_speed: n("--hud-set").map(|v| (v, 1)),
+            time_gap: n("--hud-gap").unwrap_or(0) as u8,
+            distance_alert: n("--hud-alert").unwrap_or(0) as u8,
+            turn: flag("--hud-turn").map(|t| {
+                let mut f = t.split('|').map(str::to_string);
+                let (text, arrow, lanes) = (
+                    f.next().unwrap_or_default(),
+                    f.next().unwrap_or_default(),
+                    f.next().unwrap_or_default(),
+                );
+                vec![
+                    board::Item {
+                        id: 8,
+                        kind: 1,
+                        text,
+                        ..Default::default()
+                    },
+                    board::Item {
+                        id: 9,
+                        picture: whole(arrow),
+                        ..Default::default()
+                    },
+                    board::Item {
+                        id: 10,
+                        picture: whole(lanes),
+                        ..Default::default()
+                    },
+                ]
+            }),
+            call: flag("--hud-call").map(|t| {
+                let mut f = t.split('|').map(str::to_string);
+                [
+                    f.next().unwrap_or_default(),
+                    f.next().unwrap_or_default(),
+                    f.next().unwrap_or_default(),
+                ]
+            }),
+            ..Default::default()
+        }
+    });
+    let (screen, sw, sh) = if hud.is_some() {
+        ("Display_HUD", 480, 240)
+    } else {
+        ("Display_Volvo12Inch", 1440, 540)
+    };
     let car = |speed: Option<f32>| {
         let d = model::Car::default();
         model::Car {
             display_mode: num("--mode").map_or(d.display_mode, |v| v as u8),
             driver_display: num("--right").map_or(d.driver_display, |v| v as u8),
-            speed: if has("--no-speed") { None } else { speed.or(num("--speed")).or(d.speed) },
+            speed: if has("--no-speed") {
+                None
+            } else {
+                speed.or(num("--speed")).or(d.speed)
+            },
             mph: has("--mph"),
             needle: num("--needle").map(|v| v as u8),
             turn: match flag("--turn").as_deref() {
@@ -75,11 +184,20 @@ fn run() -> Result<(), String> {
             power: num("--power").or(d.power),
             battery: num("--battery").or(d.battery),
             usage_mode: num("--ready").map_or(d.usage_mode, |v| v as u8),
-            clock: flag("--clock").and_then(|t| t.split_once(':').and_then(|(h, m)| Some((h.parse().ok()?, m.parse().ok()?)))),
+            clock: flag("--clock").and_then(|t| {
+                t.split_once(':')
+                    .and_then(|(h, m)| Some((h.parse().ok()?, m.parse().ok()?)))
+            }),
             outside: num("--temp"),
             eco: num("--eco").or(d.eco),
             gearbox: num("--gearbox").map_or(d.gearbox, |v| v as u8),
-            gear: flag("--gear").and_then(|g| "PRNDMB".find(g.to_uppercase().as_str()).filter(|_| g.len() == 1)).map_or(0, |i| i as u8 + 1),
+            gear: flag("--gear")
+                .and_then(|g| {
+                    "PRNDMB"
+                        .find(g.to_uppercase().as_str())
+                        .filter(|_| g.len() == 1)
+                })
+                .map_or(0, |i| i as u8 + 1),
             gear_number: num("--gear-number").map_or(0, |v| v as u8),
             odometer: num("--odo").map(|v| v as u32),
             trip: num("--trip"),
@@ -87,10 +205,19 @@ fn run() -> Result<(), String> {
             range: num("--range").map(|v| v as u32),
             drive_mode: num("--drive-mode").map_or(0, |v| v as u8),
             lights: num("--lights").map_or(0, |v| v as u8),
-            telltales: flag("--tell").map(|t| t.split(',').map(str::to_string).collect()).unwrap_or_default(),
+            telltales: flag("--tell")
+                .map(|t| t.split(',').map(str::to_string).collect())
+                .unwrap_or_default(),
             cruise: num("--cruise"),
             // (ours: with something to play given and no word on the background, the mode is "now playing")
-            background: if map_file.is_some() { 2 } else { num("--background").map_or(u8::from(flag("--playing").is_some() || flag("--board").is_some()), |v| v as u8) },
+            background: if map_file.is_some() {
+                2
+            } else {
+                num("--background").map_or(
+                    u8::from(flag("--playing").is_some() || flag("--board").is_some()),
+                    |v| v as u8,
+                )
+            },
             ..d
         }
     };
@@ -99,74 +226,148 @@ fn run() -> Result<(), String> {
     let crank = std::cell::Cell::new(num("--crank"));
     // --menu [TAB[:ROW]]: the app menu open in the right dial (tab 0 is the display's own, 1.. the unit's screens)
     let menu = std::cell::Cell::new(has("--menu").then(|| {
-        let t = flag("--menu").filter(|t| !t.starts_with("--")).unwrap_or_else(|| "1".into());
+        let t = flag("--menu")
+            .filter(|t| !t.starts_with("--"))
+            .unwrap_or_else(|| "1".into());
         let (tab, row) = t.split_once(':').unwrap_or((&t, "0"));
         let row = row.parse().unwrap_or(0);
-        model::Menu { tab: tab.parse().unwrap_or(1), row, top: row.saturating_sub(2) }
+        model::Menu {
+            tab: tab.parse().unwrap_or(1),
+            row,
+            top: row.saturating_sub(2),
+        }
     }));
     let seen = std::cell::RefCell::new(board::Board::default());
-    let put = |stage: &mut render::Stage, car: &model::Car| {
-        if raw {
-            return;
-        }
-        let mut shown = model::scenes(car);
-        let mut values = model::values(car);
-        // what the head unit sent: the running unit's (--board live), or a few texts given by hand
-        // --board live: of the unit that runs now; --board last: whatever the run folder's file says
-        let mut b = match flag("--board").as_deref() {
-            Some("last") => board::Board::read(&run, false),
-            Some(_) => board::Board::read(&run, true),
-            None => board::Board::default(),
+    let put =
+        |stage: &mut render::Stage, car: &model::Car| {
+            if raw {
+                return;
+            }
+            let mut shown = model::scenes(car);
+            let mut values = model::values(car);
+            // what the head unit sent: the running unit's (--board live), or a few texts given by hand
+            // --board live: of the unit that runs now; --board last: whatever the run folder's file says
+            let mut b = match flag("--board").as_deref() {
+                Some("last") => board::Board::read(&run, false),
+                Some(_) => board::Board::read(&run, true),
+                None => board::Board::default(),
+            };
+            let items = |t: String, first: u32| -> Vec<board::Item> {
+                t.split('|')
+                    .enumerate()
+                    .map(|(i, x)| board::Item {
+                        id: first + i as u32,
+                        kind: 1,
+                        text: x.to_string(),
+                        ..Default::default()
+                    })
+                    .collect()
+            };
+            if let Some(t) = flag("--playing") {
+                b.sound = items(t, 1);
+            }
+            if let Some(t) = flag("--turn-text") {
+                b.turn = items(t, 1);
+            }
+            if let Some(t) = flag("--note") {
+                let (title, text) = t.split_once('|').unwrap_or((&t, ""));
+                b.notes.push(board::Screen {
+                    template: 21,
+                    title: title.to_string(),
+                    items: items(text.to_string(), 1),
+                    ..Default::default()
+                });
+            }
+            if let Some(t) = flag("--apps") {
+                // "Media:FM,TuneIn;Phone:Recent,Contacts": screens with their rows, by hand
+                b.apps =
+                    t.split(';')
+                        .enumerate()
+                        .map(|(i, sc)| {
+                            let (title, rows) = sc.split_once(':').unwrap_or((sc, ""));
+                            let items = rows.split(',').filter(|r| !r.is_empty()).enumerate().map(
+                                |(k, r)| board::Item {
+                                    id: k as u32 + 1,
+                                    group: k as u32 + 1,
+                                    kind: 1,
+                                    text: r.to_string(),
+                                    ..Default::default()
+                                },
+                            );
+                            board::Screen {
+                                app: i as u32 + 1,
+                                id: i as u32 + 1,
+                                template: 1,
+                                title: title.to_string(),
+                                items: items.collect(),
+                            }
+                        })
+                        .collect();
+            }
+            *seen.borrow_mut() = b.clone();
+            // a route in the unit (the turn area's activation 1 or 2) puts the display into its map state (read)
+            let routed = model::Car {
+                background: 2,
+                ..car.clone()
+            };
+            let car = if matches!(b.turn_on, Some(1 | 2)) {
+                &routed
+            } else {
+                car
+            };
+            model::board(car, &b, &run, &mut values, &mut shown);
+            if let Some(m) = menu.get() {
+                model::menu(car, &b, &run, &m, &mut values, &mut shown);
+            }
+            if let Some(h) = &hud_state {
+                hud::put(h, car.speed, car.mph, &b, &run, &mut values, &mut shown);
+            }
+            stage.shown = Some(shown);
+            // the start-up animations' state for this display mode, as the program sets it; --crank MS: the needles' sweep
+            anim::startup(stage, car.display_mode, crank.get(), &mut values);
+            if let Some(a) = hud_state.as_ref().and_then(hud::cruise_animation) {
+                anim::apply(stage, &a, "", None, &mut values);
+            }
+            // the map view ("extended mode"): the dials shrink and move apart (the animation's end; at its start else)
+            if (3..=8).contains(&car.display_mode) {
+                anim::apply(
+                    stage,
+                    "Animation_ExtendedMode",
+                    "",
+                    if car.background == 2 { None } else { Some(0.0) },
+                    &mut values,
+                );
+            }
+            // the app menu's picture slides up into the right dial and its groups switch on (the animation's end)
+            let open = menu.get().is_some()
+                && stage
+                    .shown
+                    .as_ref()
+                    .is_some_and(|s| s.contains("Scene_AppsNormal"));
+            anim::apply(
+                stage,
+                "Animation_AppScreen_Open",
+                "",
+                if open { None } else { Some(0.0) },
+                &mut values,
+            );
+            widgets::apply(stage, &values);
+            layout::run(stage);
+            // the map: the unit's picture for the driver display, 640x480, behind the windows while the map shows
+            stage.video = match (car.background, &map_file) {
+                (2, Some(f)) => bitmap::read_ppm(f).ok().map(std::rc::Rc::new),
+                _ => None,
+            };
         };
-        let items = |t: String, first: u32| -> Vec<board::Item> {
-            t.split('|').enumerate().map(|(i, x)| board::Item { id: first + i as u32, kind: 1, text: x.to_string(), ..Default::default() }).collect()
-        };
-        if let Some(t) = flag("--playing") {
-            b.sound = items(t, 1);
-        }
-        if let Some(t) = flag("--turn-text") {
-            b.turn = items(t, 1);
-        }
-        if let Some(t) = flag("--note") {
-            let (title, text) = t.split_once('|').unwrap_or((&t, ""));
-            b.notes.push(board::Screen { template: 21, title: title.to_string(), items: items(text.to_string(), 1), ..Default::default() });
-        }
-        if let Some(t) = flag("--apps") {
-            // "Media:FM,TuneIn;Phone:Recent,Contacts": screens with their rows, by hand
-            b.apps = t.split(';').enumerate().map(|(i, sc)| {
-                let (title, rows) = sc.split_once(':').unwrap_or((sc, ""));
-                let items = rows.split(',').filter(|r| !r.is_empty()).enumerate().map(|(k, r)| board::Item { id: k as u32 + 1, group: k as u32 + 1, kind: 1, text: r.to_string(), ..Default::default() });
-                board::Screen { app: i as u32 + 1, id: i as u32 + 1, template: 1, title: title.to_string(), items: items.collect() }
-            }).collect();
-        }
-        *seen.borrow_mut() = b.clone();
-        // a route in the unit (the turn area's activation 1 or 2) puts the display into its map state (read)
-        let routed = model::Car { background: 2, ..car.clone() };
-        let car = if matches!(b.turn_on, Some(1 | 2)) { &routed } else { car };
-        model::board(car, &b, &run, &mut values, &mut shown);
-        if let Some(m) = menu.get() {
-            model::menu(car, &b, &run, &m, &mut values, &mut shown);
-        }
-        stage.shown = Some(shown);
-        // the start-up animations' state for this display mode, as the program sets it; --crank MS: the needles' sweep
-        anim::startup(stage, car.display_mode, crank.get(), &mut values);
-        // the map view ("extended mode"): the dials shrink and move apart (the animation's end; at its start else)
-        if (3..=8).contains(&car.display_mode) {
-            anim::apply(stage, "Animation_ExtendedMode", "", if car.background == 2 { None } else { Some(0.0) }, &mut values);
-        }
-        // the app menu's picture slides up into the right dial and its groups switch on (the animation's end)
-        let open = menu.get().is_some() && stage.shown.as_ref().is_some_and(|s| s.contains("Scene_AppsNormal"));
-        anim::apply(stage, "Animation_AppScreen_Open", "", if open { None } else { Some(0.0) }, &mut values);
-        widgets::apply(stage, &values);
-        layout::run(stage);
-        // the map: the unit's picture for the driver display, 640x480, behind the windows while the map shows
-        stage.video = match (car.background, &map_file) {
-            (2, Some(f)) => bitmap::read_ppm(f).ok().map(std::rc::Rc::new),
-            _ => None,
-        };
-    };
     // the fonts are in another partition's library: beside the first by default
-    let fonts = || assetlib::Lib::open(&flag("--fonts").map(PathBuf::from).unwrap_or_else(|| lib.with_file_name("swp7.lib"))).ok();
+    let fonts = || {
+        assetlib::Lib::open(
+            &flag("--fonts")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| lib.with_file_name("swp7.lib")),
+        )
+        .ok()
+    };
     let t0 = std::time::Instant::now();
     match args.first().map(String::as_str) {
         Some("render") => {
@@ -183,7 +384,7 @@ fn run() -> Result<(), String> {
                         bitmap::Image { w: t.w, h: t.h, px: t.px.clone() }
                     }
                 }
-                None => stage.screen("Display_Volvo12Inch", 1440, 540, windows),
+                None => stage.screen(screen, sw, sh, windows),
             };
             bitmap::write_png(std::path::Path::new(out), &im)?;
             for n in &stage.notes {
@@ -204,7 +405,7 @@ fn run() -> Result<(), String> {
             let fixed: Option<f32> = num("--speed");
             let lib = assetlib::Lib::open(&lib)?;
             let mut stage = render::Stage::new(lib, fonts())?;
-            let (w, h) = (1440, 540);
+            let (w, h) = (sw, sh);
             let frames_to = if mode == "frames" { Some(args.get(1).filter(|a| !a.starts_with("--")).map(PathBuf::from).ok_or("frames OUT.ppm")?) } else { None };
             let words = frames_to.is_some().then(|| {
                 let (tx, rx) = std::sync::mpsc::channel::<String>();
@@ -222,8 +423,9 @@ fn run() -> Result<(), String> {
             let mut win = match frames_to {
                 Some(_) => None,
                 None => {
-                    let opts = minifb::WindowOptions { resize: true, scale_mode: minifb::ScaleMode::AspectRatioStretch, ..Default::default() };
-                    let mut win = minifb::Window::new("Driver display (stand-in)", w, h, opts).map_err(|e| e.to_string())?;
+                    let scale = if hud.is_some() { minifb::Scale::X2 } else { minifb::Scale::X1 };
+                    let opts = minifb::WindowOptions { resize: true, scale, scale_mode: minifb::ScaleMode::AspectRatioStretch, ..Default::default() };
+                    let mut win = minifb::Window::new(if hud.is_some() { "Head-up display (stand-in)" } else { "Driver display (stand-in)" }, w, h, opts).map_err(|e| e.to_string())?;
                     win.set_target_fps(30);
                     Some(win)
                 }
@@ -329,17 +531,19 @@ fn run() -> Result<(), String> {
                     put(&mut stage, &car(Some(shown)));
                     stage.begin();
                     let t = std::time::Instant::now();
-                    let im = stage.screen("Display_Volvo12Inch", w, h, windows);
+                    let im = stage.screen(screen, w, h, windows);
                     if timing {
                         eprintln!("{shown:6.1} km/h: {} targets drawn, {:.1} ms", stage.drawn, t.elapsed().as_secs_f32() * 1000.0);
                     }
                     if let Some(file) = &frames_to {
                         // half size, each point the mean of four; written beside and renamed, so a reader never
                         // sees half a picture
-                        let mut d = format!("P6\n{} {}\n255\n", w / 2, h / 2).into_bytes();
-                        for y in 0..h / 2 {
-                            for x in 0..w / 2 {
-                                let at = |dx: usize, dy: usize| &im.px[(y * 2 + dy) * w + x * 2 + dx];
+                        // (the head-up display's small picture goes out whole)
+                        let k = if hud.is_some() { 1 } else { 2 };
+                        let mut d = format!("P6\n{} {}\n255\n", w / k, h / k).into_bytes();
+                        for y in 0..h / k {
+                            for x in 0..w / k {
+                                let at = |dx: usize, dy: usize| &im.px[(y * k + dy.min(k - 1)) * w + x * k + dx.min(k - 1)];
                                 for ch in 0..3 {
                                     let v = (at(0, 0)[ch] + at(1, 0)[ch] + at(0, 1)[ch] + at(1, 1)[ch]) / 4.0;
                                     d.push((v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
@@ -373,7 +577,7 @@ fn run() -> Result<(), String> {
             let stage = render::Stage::new(assetlib::Lib::open(&lib)?, fonts())?;
             fn show(n: &scene::Node, depth: usize) {
                 let p = |v: &[(String, String)]| v.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ");
-                println!("{}{:x} \"{}\" at {},{} rot {} pivot {},{}{} order {} {{{}}}", "  ".repeat(depth), n.kind, n.name, n.x, n.y, n.rot, n.px, n.py, if n.enabled { "" } else { " OFF" }, n.order, p(&n.props));
+                println!("{}{:x} \"{}\" at {},{} rot {} pivot {},{}{} order {} {{{}}}", "  ".repeat(depth), n.kind, n.name, n.x, n.y, n.rot, n.px, n.py, if n.enabled { String::new() } else { " OFF".to_string() } + &if (n.sx, n.sy) == (1.0, 1.0) { String::new() } else { format!(" scale {},{}", n.sx, n.sy) }, n.order, p(&n.props));
                 for e in &n.effects {
                     println!("{}  * {}: {}", "  ".repeat(depth), e.class, p(&e.props));
                 }

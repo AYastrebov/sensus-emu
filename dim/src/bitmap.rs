@@ -10,20 +10,31 @@ pub struct Image {
 
 impl Image {
     pub fn new(w: usize, h: usize) -> Image {
-        Image { w, h, px: vec![[0.0; 4]; w * h] }
+        Image {
+            w,
+            h,
+            px: vec![[0.0; 4]; w * h],
+        }
     }
 }
 
 fn u32at(d: &[u8], o: usize) -> Res<usize> {
-    d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).ok_or("a bitmap is cut short".to_string())
+    d.get(o..o + 4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+        .ok_or("a bitmap is cut short".to_string())
 }
 
 /// the run-length form of the start-up pictures: TGA's, one byte a pixel, the stream's bytes reversed in 32-bit words
 fn rle8(px: &[u8], n: usize) -> Res<Vec<u8>> {
     let bits = u32at(px, 4)?;
     let nb = bits.div_ceil(8);
-    let body = px.get(8..8 + nb.div_ceil(4) * 4).ok_or("run-length data is cut short")?;
-    let s: Vec<u8> = body.chunks(4).flat_map(|c| c.iter().rev().copied().collect::<Vec<_>>()).collect();
+    let body = px
+        .get(8..8 + nb.div_ceil(4) * 4)
+        .ok_or("run-length data is cut short")?;
+    let s: Vec<u8> = body
+        .chunks(4)
+        .flat_map(|c| c.iter().rev().copied().collect::<Vec<_>>())
+        .collect();
     let (mut out, mut i) = (Vec::with_capacity(n), 0);
     while out.len() < n && i < nb {
         let b = s[i] as usize;
@@ -33,7 +44,10 @@ fn rle8(px: &[u8], n: usize) -> Res<Vec<u8>> {
             out.extend(std::iter::repeat_n(v, (b & 0x7f) + 1));
             i += 1;
         } else {
-            out.extend(s.get(i..i + b + 1).ok_or("run-length data ends in plain bytes")?);
+            out.extend(
+                s.get(i..i + b + 1)
+                    .ok_or("run-length data ends in plain bytes")?,
+            );
             i += b + 1;
         }
     }
@@ -44,7 +58,13 @@ fn rle8(px: &[u8], n: usize) -> Res<Vec<u8>> {
 }
 
 pub fn decode(item: &[u8]) -> Res<Image> {
-    let (w, h, fmt, flag, nbytes) = (u32at(item, 16)?, u32at(item, 20)?, u32at(item, 24)?, u32at(item, 40)?, u32at(item, 44)?);
+    let (w, h, fmt, flag, nbytes) = (
+        u32at(item, 16)?,
+        u32at(item, 20)?,
+        u32at(item, 24)?,
+        u32at(item, 40)?,
+        u32at(item, 44)?,
+    );
     if w == 0 || h == 0 || w > 8192 || h > 8192 {
         return Err(format!("a bitmap of {w}x{h}"));
     }
@@ -68,7 +88,12 @@ pub fn decode(item: &[u8]) -> Res<Image> {
                 *p = [c(s); 4];
             }
         }
-        _ => return Err(format!("bitmap format {fmt:#x} with {} bytes for {w}x{h}", px.len())),
+        _ => {
+            return Err(format!(
+                "bitmap format {fmt:#x} with {} bytes for {w}x{h}",
+                px.len()
+            ))
+        }
     }
     if flag == 1 {
         // stored bottom to top
@@ -107,15 +132,34 @@ pub fn read_ppm(path: &std::path::Path) -> Res<Image> {
         }
         Some(String::from_utf8_lossy(&d[from..at]).into_owned())
     };
-    let head = (word(), word().and_then(|v| v.parse::<usize>().ok()), word().and_then(|v| v.parse::<usize>().ok()), word());
-    let (Some(kind), Some(w), Some(h), Some(max)) = head else { return Err("not a PPM picture".into()) };
+    let head = (
+        word(),
+        word().and_then(|v| v.parse::<usize>().ok()),
+        word().and_then(|v| v.parse::<usize>().ok()),
+        word(),
+    );
+    let (Some(kind), Some(w), Some(h), Some(max)) = head else {
+        return Err("not a PPM picture".into());
+    };
     let body = d.get(at + 1..).unwrap_or(&[]);
-    if kind != "P6" || max != "255" || w == 0 || h == 0 || w > 4096 || h > 4096 || body.len() < w * h * 3 {
+    if kind != "P6"
+        || max != "255"
+        || w == 0
+        || h == 0
+        || w > 4096
+        || h > 4096
+        || body.len() < w * h * 3
+    {
         return Err("not a PPM picture of 8 bits a colour".into());
     }
     let mut im = Image::new(w, h);
     for (p, c) in im.px.iter_mut().zip(body.chunks_exact(3)) {
-        *p = [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0];
+        *p = [
+            f32::from(c[0]) / 255.0,
+            f32::from(c[1]) / 255.0,
+            f32::from(c[2]) / 255.0,
+            1.0,
+        ];
     }
     Ok(im)
 }

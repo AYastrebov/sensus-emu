@@ -38,6 +38,7 @@ fn fill(ui: &Panel, s: &Settings) {
     ui.set_allow(s.allow.as_str().into());
     names(ui);
     ui.set_clock_after(s.clock_after as i32);
+    ui.set_car_config(s.car_config.as_str().into());
     ui.set_graphics(s.graphics);
     ui.set_hard_disk(s.hard_disk);
     ui.set_disk(s.disk.as_str().into());
@@ -129,6 +130,7 @@ fn collect(ui: &Panel) -> Res<Settings> {
         route: ui.get_route().trim().to_string(),
         allow: ui.get_allow().trim().to_string(),
         clock_after: ui.get_clock_after().max(0) as u32,
+        car_config: ui.get_car_config().to_string(),
         graphics: ui.get_graphics(),
         hard_disk: ui.get_hard_disk(),
         keep: if ui.get_keep_on() { keep } else { String::new() },
@@ -948,9 +950,97 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 Err(e) => say(&text, &format!("driver display: ./ihu-dim did not start: {e}")),
             }
         });
+        // The head-up display's picture, which the driver display draws: the same program, its second screen
+        let (out, text) = { (state.borrow().out.clone(), state.borrow().text.clone()) };
+        let window: std::cell::RefCell<Option<Child>> = std::cell::RefCell::new(None);
+        ui.on_hud_window(move |layout, mirror| {
+            let mut w = window.borrow_mut();
+            if w.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+                return say(&text, "head-up display: its window is open already");
+            }
+            if !dim_assets() {
+                return say(&text, "head-up display: no display files. Import a driver display's update files: the tab Unit, \"Driver display\"");
+            }
+            let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+            c.arg("window").arg("--hud").arg(layout.to_string()).arg("--board").arg("live").arg("-o").arg(&out);
+            if mirror {
+                c.arg("--hud-mirror");
+            }
+            match c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn_ours() {
+                Ok(child) => {
+                    *w = Some(child);
+                    say(&text, "head-up display: a window with what the driver display would draw for it: the car's speed, and a turn or a call when the unit sends one");
+                }
+                Err(e) => say(&text, &format!("head-up display: ./ihu-dim did not start: {e}")),
+            }
+        });
         // The display's real look inside the panel: ihu-dim without a window writes its pictures into the run
         // folder (dim-look.ppm), the loop below shows them, and the keys go to it as words. It is a program of its
         // own on purpose: the panel holds no code and no asset of the display. No display files: the plain view.
+        // A changed car configuration needs the unit's own one, which is learned from a running unit, once
+        {
+            let (out, text, weak) = (state.borrow().out.clone(), state.borrow().text.clone(), ui.as_weak());
+            ui.on_car_config_wanted(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let name = crate::unit::list().get(ui.get_unit_index().max(0) as usize).cloned().unwrap_or_default();
+                let Ok(unit) = crate::unit::open(&name) else { return };
+                if crate::carconf::kept(&unit).is_ok() {
+                    return say(&text, "car configuration: the change counts from the next start of the unit");
+                }
+                // without the unit's own block a start with the change would fail: the switch goes back
+                let back = |ui: &Panel| {
+                    ui.set_car_config("".into());
+                    ui.invoke_changed();
+                };
+                if crate::qemu::alive(&out).is_none() {
+                    back(&ui);
+                    return say(&text, "car configuration: the unit's own one is not known yet, so this is off again. Start the unit as it is, wait for its home screen, and switch it on then (or: ./ihu carconfig read)");
+                }
+                let (out, text, weak) = (out.clone(), text.clone(), weak.clone());
+                std::thread::spawn(move || match crate::carconf::read(&out, &unit) {
+                    Ok(_) => say(&text, "car configuration: learned from the running unit; the change counts from the next start"),
+                    Err(e) => {
+                        say(&text, &format!("car configuration: {e}. The switch is off again"));
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = weak.upgrade() {
+                                ui.set_car_config("".into());
+                                ui.invoke_changed();
+                            }
+                        });
+                    }
+                });
+            });
+        }
+        // The head-up display's picture inside the panel, the same way: hud-look.ppm
+        {
+            let hud: RefCell<Option<Child>> = RefCell::new(None);
+            let (out, text, weak) = (state.borrow().out.clone(), state.borrow().text.clone(), ui.as_weak());
+            ui.on_hud_look_wanted(move |wanted, layout, mirror| {
+                let mut l = hud.borrow_mut();
+                if let Some(mut c) = l.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                let file = out.join("hud-look.ppm");
+                let _ = std::fs::remove_file(&file);
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_has_hud_look(false);
+                }
+                if !wanted || !dim_assets() {
+                    return;
+                }
+                let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+                c.arg("frames").arg(&file).arg("--hud").arg(layout.to_string()).arg("--board").arg("live").arg("-o").arg(&out);
+                if mirror {
+                    c.arg("--hud-mirror");
+                }
+                // its input stays open and unused: the program ends when it closes
+                match c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn_ours() {
+                    Ok(child) => *l = Some(child),
+                    Err(e) => say(&text, &format!("head-up display: ./ihu-dim did not start: {e}")),
+                }
+            });
+        }
         let look: Rc<RefCell<Option<Child>>> = Rc::new(RefCell::new(None));
         {
             let (out, text, look, weak) = (state.borrow().out.clone(), state.borrow().text.clone(), look.clone(), ui.as_weak());
@@ -1173,6 +1263,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
         let (running, showing, out) = { (state.borrow().running.clone(), state.borrow().showing.clone(), state.borrow().out.clone()) };
         let mut dim_seen = None;
         let mut look_seen = None;
+        let mut hud_seen = None;
         let (mut board_seen, mut speed_seen) = (None, -1.0f32);
         let started = state.borrow().begun.clone();
         std::thread::spawn(move || loop {
@@ -1238,6 +1329,21 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                             if ui.get_running() && ui.get_dim_open() {
                                 ui.set_dim_look(slint::Image::from_rgb8(picture));
                                 ui.set_has_dim_look(true);
+                            }
+                        }
+                    });
+                }
+            }
+            let hud = std::fs::metadata(out.join("hud-look.ppm")).and_then(|m| m.modified()).ok();
+            if hud.is_some() && hud != hud_seen {
+                if let Some(picture) = std::fs::read(out.join("hud-look.ppm")).ok().and_then(|d| ppm(&d)) {
+                    hud_seen = hud;
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            if ui.get_hud_wanted() {
+                                ui.set_hud_look(slint::Image::from_rgb8(picture));
+                                ui.set_has_hud_look(true);
                             }
                         }
                     });

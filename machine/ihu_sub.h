@@ -570,6 +570,38 @@ static struct {
     long at;
 } sub_say;
 
+/* one line of such a file: a message as hex, sent to the unit */
+static void sub_line(const char *line)
+{
+    uint8_t m[260];
+    unsigned n = 0;
+    const char *p = line;
+
+    for (; n < sizeof(m); p += 2) {
+        while (*p == ' ') {
+            p++;
+        }
+        if (!g_ascii_isxdigit(p[0]) || !g_ascii_isxdigit(p[1])) {
+            break;
+        }
+        m[n++] = g_ascii_xdigit_value(p[0]) << 4 | g_ascii_xdigit_value(p[1]);
+    }
+    if (n < 2 || (*p != '\n' && *p != '\r')) {
+        warn_report("ihu-sub: not a message: %s", line);
+        return;
+    }
+    if (m[0] == 0x85 && m[1] == 0x85 && n == 10) {
+        memcpy(sub_state, m + 2, 8);
+    }
+    if (m[0] == 0x02 && m[1] == 0x81) {
+        /* the car configuration comes in several frames of this one
+         * command: each of them counts, none replaces another */
+        sub_reply(0x0281, m + 2, n - 2);
+    } else {
+        sub_now(m[0] << 8 | m[1], m + 2, n - 2);
+    }
+}
+
 static void sub_said(void)
 {
     FILE *f = sub_say.file ? fopen(sub_say.file, "r") : NULL;
@@ -584,30 +616,132 @@ static void sub_said(void)
     }
     fseek(f, sub_say.at, SEEK_SET);
     while (fgets(line, sizeof(line), f) && strchr(line, '\n')) {
-        uint8_t m[260];
-        unsigned n = 0;
-        const char *p = line;
-
         sub_say.at = ftell(f);
-        for (; n < sizeof(m); p += 2) {
-            while (*p == ' ') {
-                p++;
-            }
-            if (!g_ascii_isxdigit(p[0]) || !g_ascii_isxdigit(p[1])) {
-                break;
-            }
-            m[n++] = g_ascii_xdigit_value(p[0]) << 4 | g_ascii_xdigit_value(p[1]);
-        }
-        if (n < 2 || (*p != '\n' && *p != '\r')) {
-            warn_report("ihu-sub: not a message: %s", line);
-            continue;
-        }
-        if (m[0] == 0x85 && m[1] == 0x85 && n == 10) {
-            memcpy(sub_state, m + 2, 8);
-        }
-        sub_now(m[0] << 8 | m[1], m + 2, n - 2);
+        sub_line(line);
     }
     fclose(f);
+}
+
+/*
+ * The unit keeps the car configuration twice: one copy takes what 0281
+ * brings, the other is what it saved at an earlier run, and that one its
+ * programs read (the driver display's manager, for one). In a car the new
+ * block is saved and counts from the next start. Here nothing is saved, so
+ * the saved copy is changed in the unit's memory instead: the file named in
+ * IHU_CARBLOCK holds the block as the unit has it and as it shall be
+ * (0x800 bytes each). No address of the unit's programs is known here; a
+ * copy is found by its content, record by record: a record of eight bytes
+ * that changes is looked for together with the records beside it, as far
+ * as 64 bytes to each side, as far as the block goes and as far as the
+ * memory page goes (a copy lies in pages that need not be neighbours).
+ * The result goes to IHU_CARBLOCK + ".done" for the tool: the bytes changed.
+ */
+static struct {
+    QEMUTimer *timer;
+    unsigned tries;
+} sub_kept;
+
+static unsigned sub_car_change(const uint8_t *was, const uint8_t *is)
+{
+    enum { SIZE = 0x800, SIDE = 64, PAGE = 4096 };
+    MachineState *ms = MACHINE(qdev_get_machine());
+    uint8_t *ram = memory_region_get_ram_ptr(ms->ram);
+    uint8_t *end = ram + ms->ram_size;
+    unsigned changed = 0, r, k;
+
+    for (r = 0; r < SIZE / 8; r++) {
+        const uint8_t *rec = was + r * 8;
+        uint8_t *p;
+
+        if (!memcmp(rec, is + r * 8, 8)) {
+            continue;
+        }
+        for (p = ram; (p = memmem(p, end - p, rec, 8)); p++) {
+            uintptr_t in_page = (p - ram) % PAGE;
+            /* how far to the left and to the right the copy can be told */
+            unsigned left = MIN(MIN(SIDE, r * 8), in_page);
+            unsigned right = MIN(MIN(SIDE, SIZE - r * 8 - 8), PAGE - in_page - 8);
+
+            if (left + right < 24 ||
+                memcmp(p - left, rec - left, left) ||
+                memcmp(p + 8, rec + 8, right)) {
+                continue;
+            }
+            for (k = 0; k < 8; k++) {
+                if (p[k] != is[r * 8 + k]) {
+                    p[k] = is[r * 8 + k];
+                    changed++;
+                }
+            }
+        }
+    }
+    return changed;
+}
+
+static void sub_car_kept(void *opaque)
+{
+    enum { SIZE = 0x800 };
+    const char *name = getenv("IHU_CARBLOCK");
+    FILE *f = name && *name ? fopen(name, "rb") : NULL;
+    uint8_t was[SIZE], is[SIZE];
+    unsigned changed;
+    g_autofree char *done = NULL;
+
+    if (!f) {
+        return;
+    }
+    if (fread(was, 1, SIZE, f) != SIZE || fread(is, 1, SIZE, f) != SIZE) {
+        fclose(f);
+        warn_report("ihu-sub: %s: not two car configurations", name);
+        return;
+    }
+    fclose(f);
+    changed = sub_car_change(was, is);
+    if (!changed && ++sub_kept.tries < 20) {
+        /* the unit has not loaded its saved copy yet: look again */
+        timer_mod(sub_kept.timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                  NANOSECONDS_PER_SECOND / 2);
+        return;
+    }
+    if (!changed) {
+        warn_report("ihu-sub: the unit's saved car configuration was not "
+                    "found in its memory: car_config changes nothing");
+    } else {
+        fprintf(stderr, "ihu-sub: car configuration: %u bytes changed in the "
+                "unit's memory\n", changed);
+    }
+    done = g_strdup_printf("%s.done", name);
+    f = fopen(done, "w");
+    if (f) {
+        fprintf(f, "%u\n", changed);
+        fclose(f);
+    }
+}
+
+/*
+ * What the car says at the start: the lines of the file named in
+ * IHU_SUBSTART, sent at every start right after the unit got its system
+ * parameters. The tool writes the car configuration there (0281), which the
+ * unit takes once and which its programs read early.
+ */
+static void sub_start_says(void)
+{
+    const char *name = getenv("IHU_SUBSTART");
+    FILE *f = name && *name ? fopen(name, "r") : NULL;
+    char line[600];
+
+    if (!f) {
+        return;
+    }
+    while (fgets(line, sizeof(line), f) && strchr(line, '\n')) {
+        sub_line(line);
+    }
+    fclose(f);
+    if (!sub_kept.timer) {
+        sub_kept.timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sub_car_kept, NULL);
+    }
+    sub_kept.tries = 0;
+    sub_car_kept(NULL);
 }
 
 static void sub_speed(void *opaque)

@@ -15,6 +15,7 @@ dim/src/anim.rs
 dim/src/assetlib.rs
 dim/src/bitmap.rs
 dim/src/board.rs
+dim/src/hud.rs
 dim/src/import.rs
 dim/src/layout.rs
 dim/src/main.rs
@@ -66,6 +67,7 @@ machine/qemu-wfe-order.patch
 machine/qt5cored_str.c
 machine/setup.sh
 notes/bluetooth.md
+notes/car-config.md
 notes/console.md
 notes/dim-app-api.md
 notes/dim-link.md
@@ -90,6 +92,7 @@ test/tone/tone.c
 tool/build.rs
 tool/Cargo.lock
 tool/Cargo.toml
+tool/src/carconf.rs
 tool/src/car.rs
 tool/src/conf.rs
 tool/src/console.rs

@@ -105,6 +105,9 @@ pub struct Settings {
     pub route: String,
     /// seconds after the start at which the vehicle processor sends date and time; 0: never
     pub clock_after: u32,
+    /// values of the car configuration other than the unit's own car has, "PARAMETER=VALUE ..." ("158=4": a
+    /// head-up display); needs `ihu carconfig read` once
+    pub car_config: String,
     /// drawing on the PC's OpenGL; off: the unit's start stops early (for comparison)
     pub graphics: bool,
     /// the SATA disk (hdd.img, its writes forgotten); off: a unit without one
@@ -142,6 +145,7 @@ impl Default for Settings {
             speed: 0.0,
             route: String::new(),
             clock_after: 60,
+            car_config: String::new(),
             graphics: true,
             hard_disk: true,
             disk: String::new(),
@@ -175,6 +179,7 @@ impl Settings {
     }
     /// what the machine cannot run with, said before it starts
     pub fn validate(&self) -> Res<()> {
+        crate::carconf::pairs(&self.car_config)?;
         if self.processors != 1 && self.processors != 4 {
             return err(format!("processors = {}: the unit has 1 (the default here) or 4", self.processors));
         }

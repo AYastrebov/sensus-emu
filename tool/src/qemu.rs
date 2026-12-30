@@ -46,7 +46,7 @@ fn path(p: &Path) -> String {
 /// the machine itself; a value inherited from the shell is not passed on: IHU_HDD from there once made the machine
 /// write a disk file that no lock and no "never written" of ours knew about. (The machine's other IHU_* variables,
 /// its extra logs, have no setting and still pass.)
-const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_DIM", "IHU_SCREEN", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
+const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_SUBSTART", "IHU_CARBLOCK", "IHU_DIM", "IHU_SCREEN", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
 
 /// the machines of this process: (process number, folder of logs), for the end by a signal
 static RUNNING: std::sync::Mutex<Vec<(u32, PathBuf)>> = std::sync::Mutex::new(Vec::new());
@@ -241,6 +241,24 @@ impl Machine {
         c.env("IHU_SPEED", crate::drive::now_file(o));
         // what the car says besides (ihu car ...): the machine sends each line of this file once
         c.env("IHU_SUBSEND", crate::car::file(o));
+        // what the car has, where it shall differ from the unit's own car: sent at the start, as the whole block
+        let begin = o.join("car.start");
+        let _ = std::fs::remove_file(&begin);
+        let _ = std::fs::remove_file(o.join("car.block.done"));
+        // which unit runs here, and whether it remembers: `ihu carconfig read` asks
+        let _ = std::fs::write(o.join("unit.name"), format!("{}\n{}", unit.name, if set.keep.is_empty() { "" } else { "kept\n" }));
+        let changes = crate::carconf::pairs(&set.car_config)?;
+        if !changes.is_empty() {
+            let block = crate::carconf::kept(&unit)?;
+            std::fs::write(&begin, crate::carconf::lines(&block, &changes)).map_err(|e| format!("{}: {e}", begin.display()))?;
+            c.env("IHU_SUBSTART", &begin);
+            // the unit reads the copy it saved at an earlier run, and here it saves nothing: the machine changes
+            // that copy in the unit's memory (machine/ihu_sub.h, sub_car_kept); it gets the block as it was and as
+            // it shall be
+            let both = o.join("car.block");
+            std::fs::write(&both, [block.clone(), crate::carconf::changed(&block, &changes)].concat()).map_err(|e| format!("{}: {e}", both.display()))?;
+            c.env("IHU_CARBLOCK", &both);
+        }
         // a USB stick answers 500 ms after a reset of its port, as a real one needs a moment (machine/qemu-usb-settle.patch)
         c.env("IHU_USB_SETTLE", std::env::var("IHU_SETTLE_MS").unwrap_or_else(|_| "500".into()));
         // the second display output, the picture for the driver display: the machine keeps it in this file

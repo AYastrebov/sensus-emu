@@ -148,11 +148,18 @@ The unit has no driver for a pad: its dummy driver takes it, and nothing happens
 ./ihu run 300 --pos 59.33,18.07             # where it stands (default: Gothenburg)
 ./ihu car night on             # night off | dim 0..15 | mode 0..4 | doors open|shut | tyres KPA [x4] | range N
 ./ihu car raw AD96 00          # any vehicle-processor message, as hex
+./ihu carconfig read           # once, with the unit running: learn what its car has (kept in the unit's folder)
+./ihu run 600 --car-config 158=4    # a car with a head-up display (or car_config = "158=4" in ihu.toml)
 ```
 
 From 7 km/h this unit restricts for driving: tiles grey out and apps are told. The clock arrives 60 s after the
 start (`clock_after`), as on a car, where it comes from the vehicle processor. Mode 4 behaves as driving and is the
 default: the climate bar is filled with it.
+
+What the car has (a head-up display, the gearbox, the side of the wheel) is its car configuration, which the unit
+saved from its own car. `car_config` changes values of it at a start: the vehicle-processor stand-in sends the
+whole block with the change, as a car's does. With `158=4` the unit shows "Head-up display options" under
+Settings, My Car, Displays, and sends the HUD's settings to the car (`notes/car-config.md`).
 
 ## The driver display
 
@@ -170,6 +177,14 @@ The unit feeds the driver display (DIM) two things, and both are visible:
 ./ihu dim pick ID APP ROW ACTION            # a choice at the steering wheel: ROW is the row's group, ACTION 0 moved / 1 confirmed
 ./ihu dim again                             # the display's request to send the screens again
 ```
+
+The head-up display's picture is the driver display's work too (the HUD unit only projects it), so `ihu-dim` draws
+it. In the panel, "Head-up display" in the driver display's row shows it beside the unit's screen, with its three
+layouts, "As the glass gets it" (left and right swapped) and "In a window". At the command line:
+`./ihu-dim window --hud --board live` beside a running unit, or by hand, `./ihu-dim render OUT.png --hud 2 --speed 87 --hud-turn "300 m|ARROW.png|LANES.png" --hud-cruise 3
+--hud-set 110` (`dim/README.md` has every flag). It shows the car's speed; a turn or a call appears when the unit
+sends one. For that the unit must know of a HUD: "The car has one" beside the picture (`car_config = "158=4"`,
+see "The car"), and a route or a call, which the emulated unit does not have by itself.
 
 In the `ihu-dim` window: M opens the app menu in the right dial, arrows move, Enter confirms and tells the unit.
 `ihu-dim` draws nothing of its own: it needs a driver display's asset libraries, which `./ihu-dim import FILE ...`

@@ -30,9 +30,9 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 55 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 83 passed |
+| `tool/` | `(cd tool && cargo test --release)` | 86 passed |
 | anything with `cfg!`, `libc::` or an outside program in `tool/` or `dim/` | `cargo check --release --target aarch64-apple-darwin --no-default-features` in both | no error (`docs/macos.md`) |
-| `dim/` | `(cd dim && cargo test --release)` | 10 passed |
+| `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
 | network, modem stand-in | `./ihu wifi` | PASS, 3 min |
 | speed | `./ihu bench` | about 30 s to the home screen after `pgo.sh` (Linux; a Mac: 33 s); without it 35 s (Linux), about 45 s (a Mac) |

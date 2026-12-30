@@ -18,6 +18,7 @@ mod qemu;
 mod rom;
 mod unit;
 mod car;
+mod carconf;
 mod pad;
 mod usb;
 mod gate;
@@ -66,6 +67,8 @@ ihu: the emulated Sensus head unit
   ihu pad press A right [MS]    press buttons: a b x y up down left right lb rb ls rs menu view, lt= rt= lx= ly= rx= ry=
   ihu pad hold [BUTTONS]        hold them until the next word (none: let go)          ihu pad out   pull it out
   ihu stop                      end the running unit, and wait until it is gone
+  ihu carconfig [read|N...]     what the car has, as the unit knows it. read: learn it from the running unit (once);
+                                N: a parameter's value. The setting car_config changes values at a start.
   ihu car WHAT VALUE            what the car tells the running unit: night on|off, dim 0..15, mode 0..4 (4 is
                                 driving), tyres KPA [KPA KPA KPA], range N, doors open|shut, raw CMD BYTES...
   ihu speed KMH                 the car's speed, now, in the running unit: it gains or loses speed as a car does
@@ -134,6 +137,8 @@ ihu.toml, beside the tool folder; written by `ihu panel`, or by hand:
   route = \"\"            the way it drives: a GPX file, or lines of \"latitude, longitude\". Empty: a round of
                         2 km through the position above.
   clock_after = 60      seconds after the start at which the unit gets date and time; 0: never (\"--:--\").
+  car_config = \"\"       what the car has, where it shall differ from the unit's own car: \"PARAMETER=VALUE ...\".
+                        \"158=4\" is a car with a head-up display. Needs `ihu carconfig read` once.
   graphics = true       false: no drawing; the start then stops early. For comparison only.
   hard_disk = true      hdd.img; what the unit writes to it is forgotten at the end.
   keep = \"\"             a folder: the unit then keeps its own eMMC copy, hard disk and flash there. A name
@@ -178,6 +183,7 @@ fn parse(args: Vec<String>, set: Settings) -> Res<Args> {
             }
             "--net" => a.set.network = value("--net")?,
             "--allow" => a.set.allow = value("--allow")?,
+            "--car-config" => a.set.car_config = value("--car-config")?,
             "-h" | "--help" => a.help = true,
             "--keep" => {
                 a.set.keep = absolute(PathBuf::from(value("--keep")?)).to_string_lossy().into_owned();
@@ -416,6 +422,34 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             });
         }
         "stop" => qemu::quit(&out("out"))?,
+        "carconfig" => {
+            let unit = unit::open(&a.set.unit)?;
+            let block = match a.rest.first().map(String::as_str) {
+                Some("read") => {
+                    let o = out("out");
+                    if qemu::alive(&o).is_none() {
+                        return err(format!("no unit is running with its logs in {}: start one, wait for its home screen, then read", o.display()));
+                    }
+                    let b = carconf::read(&o, &unit)?;
+                    println!("the car configuration of unit \"{}\" is kept in {}", unit.name, carconf::file(&unit).display());
+                    b
+                }
+                _ => carconf::kept(&unit)?,
+            };
+            let asked: Vec<u32> = a.rest.iter().filter_map(|w| w.parse().ok()).filter(|p| (1..=1792).contains(p)).collect();
+            for p in if asked.is_empty() { vec![carconf::HUD] } else { asked } {
+                println!("parameter {p}{}: {}", if p == carconf::HUD { " (head-up display; 2, 4 or 5: the car has one)" } else { "" }, carconf::value(&block, p));
+            }
+            let changes = carconf::pairs(&a.set.car_config)?;
+            if !changes.is_empty() {
+                println!("changed at each start (car_config): {}", a.set.car_config.trim());
+            }
+            match carconf::done(&out("out")) {
+                Some(0) => println!("the running unit: its saved copy was NOT found in its memory, so its programs see the car's own values"),
+                Some(n) => println!("the running unit: {n} bytes changed in its saved copy"),
+                None => {}
+            }
+        }
         "car" => {
             let o = out("out");
             if qemu::alive(&o).is_none() {

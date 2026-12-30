@@ -43,7 +43,7 @@ applies eight small patches to QEMU itself. Each file's head comment says what t
 | `ihu_du.h` | the display unit: planes to two QEMU screens (768x1024 centre, 640x480 for the driver display) | repaints only on a new frame |
 | `ihu_lvs.h` | the serial link to the centre display: where touches come from | `notes/lvs-link.md` |
 | `ihu_bt.h` | the Bluetooth chip on a serial port: healthy, and no phone near | `notes/bluetooth.md` |
-| `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors) | `notes/subcpu-*.md` |
+| `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors) | `notes/subcpu-*.md`, `notes/car-config.md` |
 | `ihu_sata.h` | the SATA controller and one ATA disk | the unit sets an ATA password; it is kept and checked |
 | `ihu_eth.h` | Ethernet: controller, PHY, and the switch chip the unit sets up over I2C | frames go to the tool through a socket |
 | `ihu_usb.h` | three USB hosts (QEMU's EHCI and OHCI behind the chip's bridge) | a stick on the first |
@@ -88,6 +88,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `mbr.rs` | the partition table of a disk file, read and written by our own code |
 | `gate.rs` | `filtered`: name lookups against the allow list, and TCP out (`passt`, or a second QEMU without a machine) only to addresses such an answer named |
 | `drive.rs`, `car.rs` | where the car is and how fast (a route, acceleration); the messages for `ihu car` |
+| `carconf.rs` | the car configuration: learned from a running unit's memory, changed values as `0281` frames for the start (`car.start`, `car.block` in the run folder) |
 | `console.rs` | the console: commands to a small agent in the unit (`console/ihucon.c`) over UDP 50023 |
 | `mcp.rs`, `mcp.js` | the MCP server: QuickJS runs an agent's JavaScript against the tool's functions |
 | `panel.rs`, `screen.rs` | the panel's logic; the unit's screen as the machine paints it for the panel |

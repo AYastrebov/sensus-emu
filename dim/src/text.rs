@@ -30,7 +30,10 @@ pub struct Place {
 
 impl Fonts {
     pub fn new(lib: Option<Lib>) -> Fonts {
-        Fonts { lib, fonts: HashMap::new() }
+        Fonts {
+            lib,
+            fonts: HashMap::new(),
+        }
     }
     pub fn there(&self) -> bool {
         self.lib.is_some()
@@ -38,15 +41,26 @@ impl Fonts {
     /// the font and its highest point in font units
     fn font(&mut self, name: &str) -> Option<&(FontVec, f32)> {
         if !self.fonts.contains_key(name) {
-            let f = self.lib.as_ref().and_then(|l| l.item(FONT, name)).and_then(|d| {
-                let n = u32::from_le_bytes(d.get(16..20)?.try_into().ok()?) as usize;
-                let file = d.get(20..20 + n)?;
-                let be = |o: usize| file.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
-                let be4 = |o: usize| file.get(o..o + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
-                let head = (0..be(4)? as usize).map(|i| 12 + 16 * i).find(|&r| file.get(r..r + 4) == Some(b"head")).and_then(|r| be4(r + 8))?;
-                let ymax = be(head + 42)? as i16 as f32;
-                Some((FontVec::try_from_vec(file.to_vec()).ok()?, ymax))
-            });
+            let f = self
+                .lib
+                .as_ref()
+                .and_then(|l| l.item(FONT, name))
+                .and_then(|d| {
+                    let n = u32::from_le_bytes(d.get(16..20)?.try_into().ok()?) as usize;
+                    let file = d.get(20..20 + n)?;
+                    let be =
+                        |o: usize| file.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+                    let be4 = |o: usize| {
+                        file.get(o..o + 4)
+                            .map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize)
+                    };
+                    let head = (0..be(4)? as usize)
+                        .map(|i| 12 + 16 * i)
+                        .find(|&r| file.get(r..r + 4) == Some(b"head"))
+                        .and_then(|r| be4(r + 8))?;
+                    let ymax = be(head + 42)? as i16 as f32;
+                    Some((FontVec::try_from_vec(file.to_vec()).ok()?, ymax))
+                });
             self.fonts.insert(name.to_string(), f);
         }
         self.fonts[name].as_ref()
@@ -58,11 +72,20 @@ impl Fonts {
         if text.is_empty() {
             return (-1.0, 0.0);
         }
-        let Some(d) = scenes.item(STYLE, style) else { return (-1.0, 0.0) };
-        let u = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+        let Some(d) = scenes.item(STYLE, style) else {
+            return (-1.0, 0.0);
+        };
+        let u = |o: usize| {
+            d.get(o..o + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0)
+        };
         let (font_name, px) = (scenes.name(u(40)), u(44) as f32);
-        let Some((font, _)) = self.font(&font_name) else { return (-1.0, 0.0) };
-        let sf = font.as_scaled(px * font.height_unscaled() / font.units_per_em().unwrap_or(1000.0));
+        let Some((font, _)) = self.font(&font_name) else {
+            return (-1.0, 0.0);
+        };
+        let sf =
+            font.as_scaled(px * font.height_unscaled() / font.units_per_em().unwrap_or(1000.0));
         let (mut x, mut last) = (0.0f32, None);
         for ch in text.chars() {
             let id = font.glyph_id(ch);
@@ -78,14 +101,29 @@ impl Fonts {
     /// `style`: the item of the scenes' library (font name, pixels). The picture has the colour everywhere and the
     /// glyphs' coverage as alpha; None: nothing to draw.
     /// Returns the picture and how far it reaches left of and above the box's corner.
-    pub fn draw(&mut self, scenes: &Lib, style: &str, text: &str, color: [f32; 4], place: Place) -> Res<Option<(Image, f32, f32)>> {
+    pub fn draw(
+        &mut self,
+        scenes: &Lib,
+        style: &str,
+        text: &str,
+        color: [f32; 4],
+        place: Place,
+    ) -> Res<Option<(Image, f32, f32)>> {
         if text.is_empty() {
             return Ok(None);
         }
-        let d = scenes.item(STYLE, style).ok_or(format!("no text style {style}"))?;
-        let u = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+        let d = scenes
+            .item(STYLE, style)
+            .ok_or(format!("no text style {style}"))?;
+        let u = |o: usize| {
+            d.get(o..o + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0)
+        };
         let (font_name, px) = (scenes.name(u(40)), u(44) as f32);
-        let (font, ymax) = self.font(&font_name).ok_or(format!("no font {font_name}"))?;
+        let (font, ymax) = self
+            .font(&font_name)
+            .ok_or(format!("no font {font_name}"))?;
         let em = font.units_per_em().unwrap_or(1000.0);
         // the style's pixels are the size of the em square (as FreeType takes them); ab_glyph wants the line's height
         let scale = px * font.height_unscaled() / em;
@@ -118,7 +156,10 @@ impl Fonts {
             };
         // a text may reach out of its box
         let (padx, pady) = (px.ceil() + width.ceil(), px.ceil());
-        let mut im = Image::new((bw.ceil() + 2.0 * padx) as usize, (bh.ceil().max(line.ceil()) + 2.0 * pady) as usize);
+        let mut im = Image::new(
+            (bw.ceil() + 2.0 * padx) as usize,
+            (bh.ceil().max(line.ceil()) + 2.0 * pady) as usize,
+        );
         for p in im.px.iter_mut() {
             *p = [color[0], color[1], color[2], 0.0];
         }

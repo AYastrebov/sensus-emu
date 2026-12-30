@@ -3,6 +3,8 @@
  * ihu_sub.h. p[0] and p[1] are the command, as NEventWatcher prints them
  * ("C:D801").
  */
+static void sub_start_says(void);
+
 /* a message for the unit: command, then the data */
 static void sub_reply(unsigned cmd, const uint8_t *d, unsigned n)
 {
@@ -59,6 +61,7 @@ static void sub_command(const uint8_t *p, unsigned n)
         uint8_t d[36] = { 2 };      /* hardware id 2, as the unit's log has it */
 
         sub_reply(0x968a, d, 36);
+        sub_start_says();
         break;
     }
     case 0x9614:
