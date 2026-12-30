@@ -7,11 +7,13 @@ program, not that program itself.
 
 ```sh
 ./ihu-dim import /path/to/dim-update/*.vbf    # once: swp5.lib (scenes, pictures) and swp7.lib (fonts) into dim/assets
+./ihu-dim import dim-update.zip               # the same from one .zip, or from a folder
 ```
 
 The files are the VBFs of a driver display's software (ECU `0x1801`; 12.3-inch, 1440x540). All of them can be named:
 the two that hold assets are found by their content and checked against every checksum they carry. One set was ever
-tried. `IHU_DIM_ASSETS` names another folder with the two libraries.
+tried. Libraries that are there already are replaced only when both came out whole. The panel does the same: tab
+Unit, "Driver display". `IHU_DIM_ASSETS` names another folder with the two libraries.
 
 ```sh
 ./ihu-dim render OUT.png --speed 80 --rpm 2100 --clock 14:05 --temp 21 --gear D --odo 48213 --range 540

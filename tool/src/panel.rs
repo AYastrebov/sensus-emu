@@ -464,6 +464,13 @@ fn end(child: &mut Child, out: &Path) {
 /// Run one of our commands as a process of its own; its output goes to the text box line by line.
 /// False if it did not start: another one is still running, or it could not be started.
 fn tool(ui: &Panel, state: &Rc<RefCell<State>>, title: &str, args: &[String]) -> bool {
+    let mut c = ihu();
+    c.args(args);
+    job(ui, state, title, c)
+}
+
+/// the same for any program
+fn job(ui: &Panel, state: &Rc<RefCell<State>>, title: &str, mut program: Command) -> bool {
     let (text, busy, done) = { (state.borrow().text.clone(), state.borrow().busy.clone(), state.borrow().done.clone()) };
     if busy.swap(true, Ordering::SeqCst) {
         return false;
@@ -474,7 +481,7 @@ fn tool(ui: &Panel, state: &Rc<RefCell<State>>, title: &str, args: &[String]) ->
     ui.set_log_index(0);
     ui.set_tab(5);
     say(&text, &format!("--- {title} ---"));
-    let child = ihu().args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn_ours();
+    let child = program.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn_ours();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
@@ -512,10 +519,23 @@ fn tool(ui: &Panel, state: &Rc<RefCell<State>>, title: &str, args: &[String]) ->
     true
 }
 
-/// whether the driver display's own asset libraries are there (ihu-dim draws from them; made by `ihu-dim import`)
+/// where the driver display's own asset libraries are (ihu-dim draws from them; made by `ihu-dim import`)
+fn dim_folder() -> PathBuf {
+    std::env::var_os("IHU_DIM_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| conf::root().join("dim/assets"))
+}
+
 fn dim_assets() -> bool {
-    let folder = std::env::var_os("IHU_DIM_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| conf::root().join("dim/assets"));
-    folder.join("swp5.lib").exists()
+    dim_folder().join("swp5.lib").exists()
+}
+
+/// when they were made; None: there are none
+fn dim_made() -> Option<SystemTime> {
+    std::fs::metadata(dim_folder().join("swp5.lib")).and_then(|m| m.modified()).ok()
+}
+
+/// the paths in the field for the display's files: one, or several with `sys::AND` between them
+fn paths(field: &str) -> Vec<String> {
+    field.split(crate::sys::AND.trim()).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect()
 }
 
 /// the window's size for the view it shows: the compact one is the unit's screen with a head and the speed
@@ -704,8 +724,9 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
         ui.on_browse(move |what| {
             let (what, weak) = (what.to_string(), weak.clone());
             std::thread::spawn(move || {
-                let folder = matches!(what.as_str(), "dump-folder" | "keep" | "package" | "usb");
+                let folder = matches!(what.as_str(), "dump-folder" | "keep" | "package" | "usb" | "dim-files-folder");
                 let title = match what.as_str() {
+                    "dim-files" | "dim-files-folder" => "The driver display's update files: .vbf files or one .zip",
                     "dump" | "dump-folder" => "The eMMC dump to import",
                     "route" => "A route: a GPX track or a list of positions",
                     "disk" => "A hard disk file",
@@ -713,7 +734,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                     "package" | "package-zip" => "The app to sideload",
                     _ => "What the USB stick holds",
                 };
-                let chosen = crate::sys::choose(folder, title);
+                let chosen = if what == "dim-files" { crate::sys::choose_files(title) } else { crate::sys::choose(folder, title) };
                 let _ = weak.upgrade_in_event_loop(move |ui| match chosen {
                     Ok(None) => {}
                     Err(e) => ui.set_problem(e.into()),
@@ -721,6 +742,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                         let path = SharedString::from(path);
                         match what.as_str() {
                             "dump" | "dump-folder" => ui.set_dump(path),
+                            "dim-files" | "dim-files-folder" => ui.set_dim_files(path),
                             "route" => ui.set_route(path),
                             "disk" => ui.set_disk(path),
                             "keep" => ui.set_keep(path),
@@ -752,6 +774,17 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
         ui.on_import_dump(move || {
             let Some(ui) = weak.upgrade() else { return };
             tool(&ui, &state, "import a dump", &["import".into(), ui.get_dump().trim().to_string(), "--name".into(), ui.get_dump_name().trim().to_string()]);
+        });
+    }
+    {
+        // The display's own files are ihu-dim's to read: the panel only hands them over. When it is done, the timer
+        // below sees the libraries and the display's view takes them.
+        let (weak, state) = (ui.as_weak(), state.clone());
+        ui.on_import_dim(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut c = Command::new(conf::root().join("ihu-dim"));
+            c.stdin(Stdio::null()).current_dir(conf::root()).arg("import").args(paths(&ui.get_dim_files())).arg("--to").arg(dim_folder());
+            job(&ui, &state, "import the driver display's files", c);
         });
     }
     {
@@ -825,7 +858,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 return say(&text, "driver display: its window is open already");
             }
             if !dim_assets() {
-                return say(&text, "driver display: no display files for its own look. Make them from a driver display's update files: ./ihu-dim import FILE.vbf ...");
+                return say(&text, "driver display: no display files for its own look. Import a driver display's update files: the tab Unit, \"Driver display\"");
             }
             let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
             c.arg("window").arg("--board").arg("live").arg("-o").arg(&out);
@@ -1159,10 +1192,13 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
 
     // once a second: is the unit still there, how is it, and what have the tools written
     let timer = Timer::default();
+    let mut dim_were = dim_made();
+    ui.set_has_dim_files(dim_were.is_some());
     {
         let (weak, state) = (ui.as_weak(), state.clone());
         timer.start(TimerMode::Repeated, Duration::from_millis(1000), move || {
             let Some(ui) = weak.upgrade() else { return };
+            let mut again = false;
             let mut st = state.borrow_mut();
             let ended = match st.unit.as_mut().map(|c| c.try_wait()) {
                 Some(Ok(Some(status))) => Some(status.code()),
@@ -1208,6 +1244,15 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
             if done != st.noted {
                 st.noted = done;
                 lists(&ui, &Settings::load().map(|s| s.unit).unwrap_or_default());
+                // other display files: the view that is open is drawn anew, from them
+                let made = dim_made();
+                if made != dim_were {
+                    dim_were = made;
+                    ui.set_has_dim_files(made.is_some());
+                    if ui.get_look_wanted() {
+                        again = true;
+                    }
+                }
             }
             ui.set_busy(st.busy.load(Ordering::SeqCst));
             ui.set_console_on(st.unit.is_some() && crate::console::state(&st.out).0);
@@ -1221,6 +1266,9 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
             };
             if ui.get_output() != text.as_str() {
                 ui.set_output(text.into());
+            }
+            if again {
+                ui.invoke_dim_look_wanted(true, ui.get_dim_window_map());
             }
         });
     }
@@ -1273,6 +1321,13 @@ mod tests {
         std::fs::write(&f, b"new\n").unwrap();
         assert!(since(&f, start));
         let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn the_displays_files_are_one_path_or_several() {
+        assert_eq!(paths(" /a b/x.zip "), ["/a b/x.zip"]);
+        assert_eq!(paths("/a/1.vbf | /a/2.vbf"), ["/a/1.vbf", "/a/2.vbf"]);
+        assert!(paths(" | ").is_empty());
     }
 
     #[test]

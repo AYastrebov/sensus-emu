@@ -154,10 +154,35 @@ pub fn send_frame(sock: &UnixDatagram, frame: &[u8], to: &Path, wait: Duration) 
     }
 }
 
+/// between the paths of several chosen files, in one line of text
+pub const AND: &str = " | ";
+
+/// Several files of the desktop's own chooser, with `AND` between them; else as `choose`.
+pub fn choose_files(title: &str) -> Res<Option<String>> {
+    let c = if cfg!(target_os = "macos") {
+        let mut c = Command::new("osascript");
+        for line in [
+            "set picked to \"\"",
+            &format!("repeat with f in (choose file with prompt \"{}\" with multiple selections allowed)", title.replace(['"', '\\'], "")),
+            &format!("set picked to picked & POSIX path of f & \"{AND}\""),
+            "end repeat",
+            "picked",
+        ] {
+            c.arg("-e").arg(line);
+        }
+        c
+    } else {
+        let mut c = Command::new("zenity");
+        c.args(["--file-selection", "--multiple"]).arg(format!("--separator={AND}")).arg(format!("--title={title}"));
+        c
+    };
+    Ok(chosen(c)?.map(|t| t.trim_end_matches(AND.trim_end()).trim_end().to_string()))
+}
+
 /// The desktop's own chooser for a file or a folder: `zenity` on Linux, AppleScript on a Mac. None: nothing chosen.
 /// An error: there is no chooser, and the path is typed instead.
 pub fn choose(folder: bool, title: &str) -> Res<Option<String>> {
-    let mut c = if cfg!(target_os = "macos") {
+    let c = if cfg!(target_os = "macos") {
         let mut c = Command::new("osascript");
         c.arg("-e").arg(format!("POSIX path of (choose {} with prompt \"{}\")", if folder { "folder" } else { "file" }, title.replace(['"', '\\'], "")));
         c
@@ -169,6 +194,10 @@ pub fn choose(folder: bool, title: &str) -> Res<Option<String>> {
         }
         c
     };
+    chosen(c)
+}
+
+fn chosen(mut c: Command) -> Res<Option<String>> {
     let out = c.stdin(Stdio::null()).stderr(Stdio::null()).output().map_err(|_| "no file chooser on this system (zenity): type the path instead".to_string())?;
     let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
     Ok((out.status.success() && !chosen.is_empty()).then_some(chosen))

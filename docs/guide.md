@@ -55,9 +55,9 @@ tap it away.
 - **Top right**: the state with the unit, network and other choices as tags, and Start/Stop. Under it the driver
   display card: one line; "Show the contents" opens the display itself, drawn by `./ihu-dim` from your display's
   files (dials, the unit's texts, its app menu), with steering-wheel keys and a Menu key. Without display files
-  (`./ihu-dim import`) it is our plain view of what the unit sent. "With the map view" switches both to the map
+  (tab Unit, "Driver display": its .vbf files, one .zip or a folder) it is our plain view of what the unit sent. "With the map view" switches both to the map
   layout; "In a window" opens the display at full size.
-- **Tabs**, each in titled groups: Unit (which dump, import, processors, window, sound), Network and car (network
+- **Tabs**, each in titled groups: Unit (which dump, import, the driver display's files, processors, window, sound), Network and car (network
   mode, allowed names, position, route; and while the unit runs: night, dimmer, car mode, doors, tyres, range, any
   message), Disks, Apps (sideload, the installed apps each with Remove, USB stick, console), Tools (the checks, what
   is logged), Log (the panel's output, driver display, modem, debug port, console, the boot log, with a filter word).
@@ -172,8 +172,8 @@ The unit feeds the driver display (DIM) two things, and both are visible:
 ```
 
 In the `ihu-dim` window: M opens the app menu in the right dial, arrows move, Enter confirms and tells the unit.
-`ihu-dim` draws nothing of its own: it needs a driver display's asset libraries, which `./ihu-dim import FILE.vbf ...`
-makes from that display's update files (`dim/README.md`).
+`ihu-dim` draws nothing of its own: it needs a driver display's asset libraries, which `./ihu-dim import FILE ...`
+(.vbf files, a .zip or a folder; or the panel, tab Unit) makes from that display's update files (`dim/README.md`).
 
 What a sideloaded app can put there (`notes/dim-app-api.md`): four "now playing" lines while it
 has the car's sound, and its name as a row of the Media menu when its category is 1. An item list of its own is
