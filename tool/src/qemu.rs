@@ -58,7 +58,7 @@ fn tidy(out: &Path) {
         finish_wav(Path::new(file.trim()));
     }
     let _ = std::fs::remove_file(out.join("sound.file"));
-    for f in ["screen.map", "qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "ihu.pid", "speed", "speed.now", "speed.now.tmp", "dim.ppm.tmp", "dim.ask", "dim.ask.tmp"] {
+    for f in ["screen.map", "qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "finger.sock", "ihu.pid", "speed", "speed.now", "speed.now.tmp", "dim.ppm.tmp", "dim.ask", "dim.ask.tmp"] {
         let _ = std::fs::remove_file(out.join(f));
     }
 }
@@ -268,6 +268,10 @@ impl Machine {
         let _ = std::fs::remove_file(&mon);
         let _ = std::fs::remove_file(&qmp);
         c.args(["-monitor", &format!("unix:{},server,nowait", path(&mon)), "-qmp", &format!("unix:{},server,nowait", path(&qmp))]);
+        // a second such line, the panel's for a finger that stays down (Qmp::open_finger)
+        let finger = o.join("finger.sock");
+        let _ = std::fs::remove_file(&finger);
+        c.args(["-qmp", &format!("unix:{},server,nowait", path(&finger))]);
         let mut d = "guest_errors,unimp".to_string();
         if let Ok(more) = std::env::var("QLOG") {
             d = format!("{d},{more}");
@@ -400,7 +404,16 @@ pub struct Qmp {
 }
 impl Qmp {
     pub fn open(out: &Path) -> Res<Qmp> {
-        let p = out.join("qmp.sock");
+        Qmp::open_at(out.join("qmp.sock"))
+    }
+    /// The panel's own line for a finger that stays down: qmp.sock has one user at a time, and held through a press
+    /// it would keep `ihu tap` and the MCP server waiting. A machine started before there was such a line has none:
+    /// then the common one.
+    pub fn open_finger(out: &Path) -> Res<Qmp> {
+        let own = out.join("finger.sock");
+        if own.exists() { Qmp::open_at(own) } else { Qmp::open(out) }
+    }
+    fn open_at(p: PathBuf) -> Res<Qmp> {
         let s = UnixStream::connect(&p).map_err(|e| format!("{}: {e} (is a machine running with its logs there?)", p.display()))?;
         s.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let mut q = Qmp { r: BufReader::new(s.try_clone().map_err(|e| e.to_string())?), w: s };

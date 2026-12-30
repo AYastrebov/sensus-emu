@@ -201,8 +201,8 @@ enum Touch {
     Whole(Vec<i32>), // qemu::touch
 }
 
-/// A finger on the unit's screen, from its press to its lifting. It holds QEMU's socket so long, which has one user
-/// at a time.
+/// A finger on the unit's screen, from its press to its lifting. It holds a line to QEMU so long: the panel's own
+/// (finger.sock), so that other commands still reach the unit meanwhile.
 struct Finger {
     q: qemu::Qmp,
     from: (i32, i32),
@@ -212,7 +212,7 @@ struct Finger {
 }
 impl Finger {
     fn put(out: &Path, x: i32, y: i32) -> Res<Finger> {
-        let mut q = qemu::Qmp::open(out)?;
+        let mut q = qemu::Qmp::open_finger(out)?;
         q.finger(x as f64, y as f64, None)?;
         q.finger(x as f64, y as f64, Some(true))?;
         Ok(Finger { q, from: (x, y), at: (x, y), moved: false, since: Instant::now() })

@@ -105,6 +105,7 @@ agree. A lock file makes one unit per folder and one writer per disk.
 | `dim.txt`, `dim.state`, `dim/` | tool | the driver display: every message as text, the state now, pictures |
 | `dim.ppm` | machine | the 640x480 output for the driver display |
 | `screen.map` | machine | the unit's screen for the panel: a file both map into memory, painted at every frame in which a plane changed, only while the panel looks (`machine/ihu_du.h`, `tool/src/screen.rs`) |
+| `finger.sock` | machine | a second line of QEMU's machine protocol, the panel's own for a finger that stays down on the screen, so that `ihu tap` and the MCP server still reach the unit meanwhile |
 | `speed.now` | tool | the car's speed now, in 1/256 m/s |
 | `console.txt`, `console.ask` | tool | console exchange |
 | `usb.img`, `hdd.img` (kept or tool-made units) | tool | disks of this run |
