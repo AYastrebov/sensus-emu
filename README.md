@@ -82,7 +82,7 @@ Then, on both:
 
 ```sh
 ./ihu try path/to/your-app --window  # sideload an app and open it, in one step
-./ihu-dim import /path/to/*.vbf      # once, if you have a driver display's update files: its own look
+./ihu-dim import /path/to/*.vbf      # once, if you have a driver display's update files (or a .zip): its own look; also in the panel
 ./ihu help                           # every command
 ./ihu check                          # 54 PASS lines, 2 min: did a change break the start
 ```

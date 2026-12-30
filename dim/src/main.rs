@@ -38,12 +38,14 @@ fn run() -> Result<(), String> {
     let assets = std::env::var_os("IHU_DIM_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| root.join("dim/assets"));
     if args.first().map(String::as_str) == Some("import") {
         let to = flag("--to").map(PathBuf::from).unwrap_or_else(|| root.join("dim/assets"));
-        let files: Vec<String> = args[1..].iter().filter(|a| a.to_lowercase().ends_with(".vbf")).cloned().collect();
+        // everything but --to and its folder
+        let at = args.iter().position(|a| a == "--to").unwrap_or(args.len());
+        let files: Vec<String> = args.iter().enumerate().skip(1).filter(|(i, _)| *i != at && *i != at + 1).map(|(_, a)| a.clone()).collect();
         return import::import(&files, &to);
     }
     let lib = flag("--lib").map(PathBuf::from).unwrap_or_else(|| assets.join("swp5.lib"));
     if !lib.exists() {
-        return Err(format!("no asset library at {}: make them from a driver display's update files with `ihu-dim import FILE.vbf ...`, or name a folder that has swp5.lib and swp7.lib in IHU_DIM_ASSETS (dim/README.md)", lib.display()));
+        return Err(format!("no asset library at {}: make them from a driver display's update files with `ihu-dim import FILE ...` (.vbf files, a .zip or a folder), or name a folder that has swp5.lib and swp7.lib in IHU_DIM_ASSETS (dim/README.md)", lib.display()));
     }
     let has = |name: &str| args.iter().any(|a| a == name);
     // the emulated unit's run folder: its speed (speed.now) and its picture for the display (dim.ppm)

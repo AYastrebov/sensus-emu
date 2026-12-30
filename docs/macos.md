@@ -68,7 +68,7 @@ on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
 | `./ihu check`, and with `--smp 4` | 54 PASS each |
 | eight starts with `--smp 4`, two at a time | all reached `WinMain End`, in 51 to 56 s; four more after `pgo.sh`, one at a time: 39 to 42 s |
 | `./ihu bench` on an M2 Max | `WinMain End` after 32.5 and 34.3 s with `pgo.sh`; 45 to 46 s before that and `qemu-lookup.patch` (Linux: about 33 s with `pgo.sh`, 40 s without, on another PC) |
-| `cargo test --release` in `tool/` and `dim/` | 80 and 9 passed |
+| `cargo test --release` in `tool/` and `dim/` | 82 and 10 passed |
 | `./ihu try` with Stopwatch 0.1.7-beta | installed, opened, first frame, picture right |
 | `./ihu run --window` | opens at 384x512 points, 768x1024 pixels on a Retina screen; the picture is right |
 | the panel's screen, measured from outside it (2026-12-30) | a tap's first change 205 to 240 ms after the press, 15 to 18 pictures while a tile opens; about 25 a second in a swipe. Before: one picture a second, and a swipe sent at its end |

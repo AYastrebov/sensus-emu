@@ -215,6 +215,9 @@ export component Panel inherits Window {
     callback try-app();
     callback remove-app();
     callback import-dump();
+    in-out property <string> dim-files;         // a driver display's update files to import: .vbf files, a .zip or a folder
+    in property <bool> has-dim-files;           // its own look can be drawn
+    callback import-dim();
     callback new-disk();
     callback speed-changed(int);
     // what the car tells the running unit (ihu car ...): the words of that command
@@ -256,7 +259,7 @@ export component Panel inherits Window {
     in property <bool> has-dim-look;
     callback dim-look-wanted(bool, bool);       // wanted or not; with the map view or not
     callback dim-key(string);                   // a steering-wheel key for it: menu left right up down ok
-    property <bool> look-wanted: root.dim-open && root.running && !root.compact;
+    out property <bool> look-wanted: root.dim-open && root.running && !root.compact;
     changed look-wanted => { root.dim-look-wanted(root.look-wanted, root.dim-window-map); }
 
     in-out property <int> tab;
@@ -690,7 +693,7 @@ export component Panel inherits Window {
                             vertical-alignment: center;
                             horizontal-alignment: right;
                             text: root.has-dim-look ? "The display's own look, drawn from your display's files. Menu opens its app menu; the keys also work as M, arrows and Enter after a click on it."
-                                : "Our plain drawing of what the unit sent: there are no display files for the real look (./ihu-dim import). Keys: also arrows and Enter after a click on it.";
+                                : "Our plain drawing of what the unit sent: there are no display files for the real look yet (tab Unit, \"Driver display\"). Keys: also arrows and Enter after a click on it.";
                             color: Look.dim;
                             font-size: 12px;
                             wrap: word-wrap;
@@ -738,6 +741,22 @@ export component Panel inherits Window {
                             Text { text: "as"; color: Look.dim; font-size: 12px; vertical-alignment: center; }
                             LineEdit { width: 90px; text <=> root.dump-name; placeholder-text: "a name"; }
                             Button { text: "Import"; primary: root.units.length == 0; enabled: !root.busy && root.dump != "" && root.dump-name != ""; clicked => { root.import-dump(); } }
+                        }
+                    }
+                }
+                Section {
+                    title: "DRIVER DISPLAY";
+                    note: root.has-dim-files ? "its files are imported" : "no files yet: our plain view is shown";
+                    note-color: root.has-dim-files ? Look.good : Look.dim;
+                    Row {
+                        label: root.has-dim-files ? "Import other files" : "Import its files";
+                        hint: "The display's update files, for its real look: .vbf files or one .zip.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 230px; text <=> root.dim-files; placeholder-text: ".vbf files, a .zip or a folder"; }
+                            Chip { tall: true; text: "Files…"; clicked => { root.browse("dim-files"); } }
+                            Chip { tall: true; text: "Folder…"; clicked => { root.browse("dim-files-folder"); } }
+                            Button { text: "Import"; primary: !root.has-dim-files; enabled: !root.busy && root.dim-files != ""; clicked => { root.import-dim(); } }
                         }
                     }
                 }
