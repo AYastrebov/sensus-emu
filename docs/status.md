@@ -39,7 +39,8 @@ before the last merge (80 tests there); `tone` and `wifi` were not run there.
 |---|---|---|
 | Vehicle processor | the link, the start chain, speed and gear (driving restriction from 7 km/h on this unit), clock, night, dimmer, car mode, doors, tyres, range, the sound-source switch, five requests the unit waits on | most of about 180 commands; fuel level, outside temperature, odometer, trip (not found as messages, or only in another author's list: `notes/ihu32-messages.md`); two of our values disagree with that list (gear answer, "doors closed") and were not changed |
 | Modem (VCM) | position with heading and speed along a route, Wi-Fi mode, the Wi-Fi scan-and-connect sequence, download status, the gateway announcement | about 85 of 90 operations: SIM and signal, "online" state, Wi-Fi disconnect, hotspot, telematics, diagnostics (TCP 13400). Any Wi-Fi password is accepted |
-| Network gate (`filtered`) | names on the allow list; TCP to them; everything else refused and logged | a connection to a bare address was never seen refused (the rule is written); long downloads and hours of running not tried |
+| Network gate (`filtered`) | names on the allow list; TCP to them; everything else refused and logged. Switched on and off in a running unit (`ihu internet`, the panel's switch), on Linux with `passt` and without it (a second QEMU carries the packets) | a connection to a bare address was never seen refused (the rule is written); long downloads and hours of running not tried; the panel's Allow button on a refused name not clicked |
+| The driver display's files, imported | `.vbf` files, one `.zip` or a folder give the same libraries, byte for byte (Linux and a Mac, command line) | the panel's chooser with several files; an import while the display's view is open |
 
 ## The driver display
 
