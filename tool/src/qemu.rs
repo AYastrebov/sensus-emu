@@ -249,6 +249,10 @@ impl Machine {
         c.env("IHU_SCREEN", o.join("screen.map"));
         let user = "user,net=198.18.0.0/16,host=198.18.32.1,dns=198.18.32.3,dhcpstart=198.18.34.1";
         let mut modem = None;
+        // of the run before: only a unit with the stand-in has these
+        for old in [crate::gate::state_file(o), crate::gate::wish_file(o), crate::gate::asked_file(o)] {
+            let _ = std::fs::remove_file(old);
+        }
         match set.network.as_str() {
             "vcm" | "filtered" => {
                 let (ours, theirs) = (o.join("vcm.sock"), o.join("qemu.sock"));

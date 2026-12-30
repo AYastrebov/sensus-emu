@@ -12,7 +12,7 @@ decompiled firmware), then corrected by what the running unit logs.
  │   run · check · try · panel · mcp · console · disks · usb             │
  │   stand-ins on the unit's network:                                    │
  │     modem (VCM) 198.18.32.1  ·  driver display (DIM) 198.18.24.1      │
- │     gate to the internet (filtered, via passt)  ·  console port       │
+ │     gate to the internet (filtered)            ·  console port       │
  │        ▲ Ethernet frames (a socket)        ▲ files in the run folder  │
  │  ┌─────┴──────────────────────────────────┴────────────────────────┐  │
  │  │ QEMU 11.1, machine "ihu-h2" (machine/, C)                       │  │
@@ -85,7 +85,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `dim.rs` | the **driver display stand-in**: takes `DIMManager`'s TCP connection, reads every message, answers, keeps the state |
 | `sys.rs` | what differs between operating systems: the window and sound names for QEMU, ending a started program with the tool, finding a running one, copying big files (`docs/macos.md`) |
 | `mbr.rs` | the partition table of a disk file, read and written by our own code |
-| `gate.rs` | `filtered`: name lookups against the allow list, and TCP out through `passt` only to addresses such an answer named |
+| `gate.rs` | `filtered`: name lookups against the allow list, and TCP out (`passt`, or a second QEMU without a machine) only to addresses such an answer named |
 | `drive.rs`, `car.rs` | where the car is and how fast (a route, acceleration); the messages for `ihu car` |
 | `console.rs` | the console: commands to a small agent in the unit (`console/ihucon.c`) over UDP 50023 |
 | `mcp.rs`, `mcp.js` | the MCP server: QuickJS runs an agent's JavaScript against the tool's functions |

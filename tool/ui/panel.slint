@@ -144,6 +144,9 @@ component Page inherits ScrollView {
     }
 }
 
+// a name the unit asked for and got no address of
+export struct Asked { name: string, makers: bool }
+
 export struct DimRow { id: int, text: string, selectable: bool, picture: image, has-picture: bool }
 export struct DimApp { app: int, id: int, title: string, rows: [DimRow] }
 
@@ -163,6 +166,14 @@ export component Panel inherits Window {
     in-out property <int> network-index;         // 0 vcm, 1 closed, 2 open, 3 none, 4 filtered, 5 another (kept as it is)
     in-out property <string> allow;             // for filtered: the names apps may reach
     in-out property <string> car-raw: "AD96 00";
+    in property <[string]> allow-list;          // the same, one by one
+    in property <[Asked]> asked;                // asked for and refused
+    in-out property <string> allow-new;
+    in-out property <string> allow-problem;
+    in property <int> way-out;                  // 1: the running unit's apps have their way out
+    in property <string> way-problem;           // why it could not be switched on
+    callback allow-name(string);
+    callback drop-name(string);
     callback dim-window(bool);                  // the driver display's own look in a window; with the map view or not
     in-out property <bool> dim-window-map;
     in property <string> network-other;
@@ -814,15 +825,15 @@ export component Panel inherits Window {
                             : "From ihu.toml: " + root.network-other;
                         ComboBox {
                             width: 200px;
-                            model: root.network-other == "" ? ["Modem stand-in", "Closed network", "Internet", "No cable", "Apps only (filtered)"] : ["Modem stand-in", "Closed network", "Internet", "No cable", "Apps only (filtered)", "As in ihu.toml"];
+                            model: root.network-other == "" ? ["Modem stand-in", "Closed network", "Internet", "No cable", "Internet for apps only"] : ["Modem stand-in", "Closed network", "Internet", "No cable", "Internet for apps only", "As in ihu.toml"];
                             current-index <=> root.network-index;
                             selected => { root.open-agreed = false; root.changed(); }
                         }
                     }
                     if root.network-index == 4: Row {
                         label: "Names apps may reach";
-                        hint: "Parted by spaces, each with all names below it. Any other is refused and listed in the modem log.";
-                        LineEdit { width: 320px; placeholder-text: "example.org api.example.net"; text <=> root.allow; edited => { root.changed(); } }
+                        hint: root.allow-list.length == 0 ? "None yet." : root.allow;
+                        Chip { tall: true; text: "Change…"; clicked => { root.tab = 3; } }
                     }
                     if root.open: Rectangle {
                         background: #3a2e14;
@@ -1013,6 +1024,54 @@ export component Panel inherits Window {
                         }
                         Button { text: "Install"; enabled: !root.busy && !root.running && root.package != ""; clicked => { root.put(); } }
                         Button { text: "Try"; primary: true; enabled: !root.busy && root.package != ""; clicked => { root.try-app(); } }
+                    }
+                }
+                Section {
+                    title: "INTERNET FOR APPS";
+                    note: root.way-problem != "" ? root.way-problem
+                        : root.network-index != 4 ? (root.open ? "the whole unit has the internet: see Network and car" : "off: nothing leaves this PC")
+                        : !root.running ? "on from the next start"
+                        : root.way-out == 1 ? "on: only the names below" : "on from the next start";
+                    note-color: root.way-problem != "" ? Look.bad : root.open ? Look.warn : root.network-index == 4 ? Look.good : Look.dim;
+                    Row {
+                        label: "Let apps reach the internet";
+                        hint: "Only the names you allow here. The car's own programs do not get out to their servers, and nothing reaches this PC or your home network.";
+                        Switch {
+                            checked: root.network-index == 4;
+                            toggled => {
+                                root.network-index = self.checked ? 4 : 0;
+                                root.open-agreed = false;
+                                root.changed();
+                            }
+                        }
+                    }
+                    for n in root.allow-list: HorizontalLayout {
+                        spacing: 10px;
+                        height: 30px;
+                        Text { text: n; color: root.network-index == 4 ? Look.text : Look.dim; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Chip { text: "Remove"; clicked => { root.drop-name(n); } }
+                    }
+                    Row {
+                        label: "Allow a name";
+                        hint: root.allow-problem != "" ? root.allow-problem : "A server your app talks to, with all names below it.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { width: 260px; text <=> root.allow-new; placeholder-text: "api.example.org"; edited => { root.allow-problem = ""; } accepted => { root.allow-name(root.allow-new); } }
+                            Button { text: "Allow"; enabled: root.allow-new != ""; clicked => { root.allow-name(root.allow-new); } }
+                        }
+                    }
+                    if root.asked.length > 0: Text {
+                        text: "Asked for and refused. Open your app and see what is added here. The unit's own programs ask too: allow only what you know your app needs.";
+                        color: Look.dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    for a in root.asked: HorizontalLayout {
+                        spacing: 10px;
+                        height: 30px;
+                        Text { text: a.name; color: a.makers ? Look.faint : Look.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        if a.makers: Text { text: "the car's maker"; color: Look.faint; font-size: 12px; vertical-alignment: center; }
+                        if !a.makers: Chip { text: "Allow"; clicked => { root.allow-name(a.name); } }
                     }
                 }
                 Section {

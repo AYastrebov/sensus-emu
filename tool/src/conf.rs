@@ -187,8 +187,8 @@ impl Settings {
         if self.network.is_empty() {
             return err("network is empty: vcm, filtered, closed, open or none");
         }
-        if let Some(bad) = crate::gate::names(&self.allow).iter().find(|n| !n.contains('.') || !n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')) {
-            return err(format!("allow has \"{bad}\": names like example.org, parted by spaces (a name stands for all below it, too; a whole ending like \"com\" is not taken)"));
+        if let Some(e) = crate::gate::names(&self.allow).iter().find_map(|n| crate::gate::check(n).err()) {
+            return err(format!("allow has {e}"));
         }
         if !matches!(self.sound.as_str(), "off" | "on") && !self.sound.to_lowercase().ends_with(".wav") {
             return err(format!("sound = \"{}\": off, on, or a file that ends in .wav", self.sound));

@@ -5,7 +5,7 @@
 use crate::conf::{self, err, Res, Settings};
 use crate::qemu;
 use crate::screen::Screen;
-use slint::{ComponentHandle, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
+use slint::{ComponentHandle, Model, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -36,6 +36,7 @@ fn fill(ui: &Panel, s: &Settings) {
     ui.set_longitude(s.longitude.to_string().into());
     ui.set_route(s.route.as_str().into());
     ui.set_allow(s.allow.as_str().into());
+    names(ui);
     ui.set_clock_after(s.clock_after as i32);
     ui.set_graphics(s.graphics);
     ui.set_hard_disk(s.hard_disk);
@@ -49,6 +50,30 @@ fn fill(ui: &Panel, s: &Settings) {
     ui.set_log_disk(s.log_disk);
     ui.set_minutes(minutes(s.seconds));
     lists(ui, &s.unit);
+}
+
+/// the names apps may reach, as the list shows them
+fn names(ui: &Panel) {
+    let list = crate::gate::names(&ui.get_allow());
+    ui.set_allow_list(slint::ModelRc::new(slint::VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+}
+
+/// The names that were asked for and not answered, of the panel's unit and of a tried app's, without those that are
+/// allowed by now. The car maker's come last: no app asks for them.
+fn refused(folders: &[PathBuf], since_when: SystemTime, allow: &str) -> Vec<Asked> {
+    let allow = crate::gate::names(allow);
+    let mut all: Vec<String> = vec![];
+    for f in folders.iter().map(|o| crate::gate::asked_file(o)).filter(|f| since(f, since_when)) {
+        for n in std::fs::read_to_string(f).unwrap_or_default().lines() {
+            // (a name that cannot be on a list is nothing to offer)
+            if crate::gate::check(n).is_ok() && !crate::gate::allowed(&allow, n) && !all.iter().any(|a| a == n) {
+                all.push(n.to_string());
+            }
+        }
+    }
+    let mut all: Vec<Asked> = all.into_iter().map(|n| Asked { makers: crate::gate::makers(&n), name: n.into() }).collect();
+    all.sort_by_key(|a| a.makers);
+    all
 }
 
 /// the minutes the panel shows for a run of so many seconds
@@ -575,7 +600,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
 
     // a change: check it, and write it down if it can be used
     {
-        let weak = ui.as_weak();
+        let (weak, state) = (ui.as_weak(), state.clone());
         ui.on_changed(move || {
             let Some(ui) = weak.upgrade() else { return };
             let written = collect(&ui).and_then(|s| {
@@ -583,9 +608,55 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 s.save().map(|_| problem)
             });
             match written {
-                Ok(problem) => ui.set_problem(problem.into()),
+                Ok(problem) => {
+                    ui.set_problem(problem.into());
+                    // the way out for apps is no matter of the next start: the running units take it at once
+                    let on = match ui.get_network_index() {
+                        4 => Some(crate::gate::names(&ui.get_allow())),
+                        0 => None,
+                        _ => return,
+                    };
+                    let now = on.as_ref().map_or("off".to_string(), |a| format!("on {}", a.join(" ")));
+                    for o in [state.borrow().out.clone(), conf::root().join("out/try")] {
+                        let is = std::fs::read_to_string(crate::gate::state_file(&o));
+                        if is.is_ok_and(|s| s.trim() != now) && qemu::alive(&o).is_some() {
+                            let _ = crate::gate::wish(&o, on.as_deref());
+                        }
+                    }
+                }
                 Err(e) => ui.set_problem(e.into()),
             }
+        });
+    }
+
+    // the names apps may reach: one more, or one less
+    {
+        let weak = ui.as_weak();
+        ui.on_allow_name(move |text| {
+            let Some(ui) = weak.upgrade() else { return };
+            match crate::gate::host(&text) {
+                Ok(n) => {
+                    let mut list = crate::gate::names(&ui.get_allow());
+                    if !crate::gate::allowed(&list, &n) {
+                        list.push(n);
+                    }
+                    ui.set_allow(list.join(" ").into());
+                    ui.set_allow_new("".into());
+                    ui.set_allow_problem("".into());
+                    names(&ui);
+                    ui.set_asked(slint::ModelRc::default());
+                    ui.invoke_changed();
+                }
+                Err(e) => ui.set_allow_problem(e.into()),
+            }
+        });
+        let weak = ui.as_weak();
+        ui.on_drop_name(move |name| {
+            let Some(ui) = weak.upgrade() else { return };
+            let list: Vec<String> = crate::gate::names(&ui.get_allow()).into_iter().filter(|n| *n != name.as_str()).collect();
+            ui.set_allow(list.join(" ").into());
+            names(&ui);
+            ui.invoke_changed();
         });
     }
 
@@ -701,8 +772,12 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
         let (weak, state) = (ui.as_weak(), state.clone());
         ui.on_try_app(move || {
             let Some(ui) = weak.upgrade() else { return };
-            // a unit of its own, in a window of its own: it runs beside the panel's
-            let [net, vcm] = closed();
+            // A unit of its own, in a window of its own: it runs beside the panel's. The way out for apps is meant for
+            // it too; the open internet never is.
+            let [net, mut vcm] = closed();
+            if ui.get_network_index() == 4 {
+                vcm = "filtered".into();
+            }
             tool(&ui, &state, "try an app", &["try".into(), ui.get_package().trim().to_string(), "600".into(), "--window".into(), net, vcm]);
         });
     }
@@ -1193,6 +1268,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
     // once a second: is the unit still there, how is it, and what have the tools written
     let timer = Timer::default();
     let mut dim_were = dim_made();
+    let opened = SystemTime::now();
     ui.set_has_dim_files(dim_were.is_some());
     {
         let (weak, state) = (ui.as_weak(), state.clone());
@@ -1255,6 +1331,14 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 }
             }
             ui.set_busy(st.busy.load(Ordering::SeqCst));
+            // what the units asked for and did not get, and how the way out is in the panel's unit
+            let list = refused(&[st.out.clone(), conf::root().join("out/try")], opened, &ui.get_allow());
+            if ui.get_asked().iter().ne(list.iter().cloned()) {
+                ui.set_asked(slint::ModelRc::new(slint::VecModel::from(list)));
+            }
+            let way = if st.unit.is_some() { std::fs::read_to_string(crate::gate::state_file(&st.out)).unwrap_or_default() } else { String::new() };
+            ui.set_way_out(if way.starts_with("on") { 1 } else { 0 });
+            ui.set_way_problem(way.trim().strip_prefix("off: ").unwrap_or_default().into());
             ui.set_console_on(st.unit.is_some() && crate::console::state(&st.out).0);
             let text = match ui.get_log_index() {
                 1 => tail(&st.out.join("dim.txt"), 24 << 10),

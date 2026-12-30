@@ -117,7 +117,7 @@ acknowledges at once and answers 10 ms later; from then an app's `connect` works
 the route: `vcm-route.md`.
 
 DNS questions to 198.18.32.1 port 53 are answered by the stand-in: a name on the allow list gets A records with
-60 s to live, any other gets code 3. TCP to the addresses so named is carried by `passt` (`tool/src/gate.rs`).
+60 s to live, any other gets code 3. TCP to the addresses so named is carried by `passt`, or by a second QEMU where that is not installed (`tool/src/gate.rs`).
 
 ## Position (A9/0902), 344 bits with no receiver channels
 

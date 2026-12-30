@@ -75,9 +75,6 @@ impl EndsWithUs for Command {
     }
 }
 
-/// Whether network = "filtered" can work here: its carrier, passt, is a Linux program.
-pub const HAS_PASST: bool = cfg!(target_os = "linux");
-
 /// the command line of a running program, by `ps`: on every Unix
 pub fn command_by_ps(pid: i32) -> Vec<u8> {
     Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).stderr(Stdio::null()).output().map(|o| o.stdout).unwrap_or_default()

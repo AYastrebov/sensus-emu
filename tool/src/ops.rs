@@ -592,9 +592,7 @@ pub fn doctor() -> u32 {
                 println!("NOTE  network = \"{}\": the unit can reach the internet, as the car it was dumped from", s.network);
             }
             if s.network == "filtered" {
-                let there = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("passt").is_file()));
-                line(there, "passt, which carries the filtered network's connections", "network = \"filtered\" needs it: sudo dnf install passt");
-                println!("NOTE  network = \"filtered\": the unit reaches by TCP {} and no other name", if s.allow.trim().is_empty() { "no name (allow is empty)" } else { s.allow.trim() });
+                println!("NOTE  network = \"filtered\": the unit reaches by TCP {} and no other name (carried by {})", if s.allow.trim().is_empty() { "no name (allow is empty)" } else { s.allow.trim() }, if crate::gate::has_passt() { "passt" } else { "QEMU" });
             }
         }
         Err(e) => line(false, "the settings (ihu.toml)", &e),

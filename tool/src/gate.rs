@@ -11,9 +11,12 @@
 //! - An address of this PC, of the home network or of the car's own network is never named and never reached,
 //!   whatever a name resolves to.
 //!
-//! The packets themselves are carried by `passt` (user-mode networking, no privileges): we hand it the unit's
-//! Ethernet frames that pass the rule, and it makes ordinary connections of this PC out of them. It runs for this
-//! one unit and ends with it. Its socket lies in the user's runtime folder (see `start`).
+//! The packets themselves are carried by a program of its own (user-mode networking, no privileges): we hand it the
+//! unit's Ethernet frames that pass the rule, and it makes ordinary connections of this PC out of them. That is
+//! `passt` where it is installed (Linux), else a second QEMU without a machine, only its user network and a socket:
+//! both speak the same on it, a length of 4 bytes and the frame. It runs for this one unit and ends with it. Its
+//! socket lies in the user's runtime folder (see `start`).
+use crate::sys::EndsWithUs;
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -24,7 +27,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// the longest frame we take from passt: more is a fault, and ends the way out
+/// the longest frame we take from the carrier: more is a fault, and ends the way out
 const MAX_FRAME: usize = 65_600;
 
 pub struct Gate {
@@ -33,6 +36,8 @@ pub struct Gate {
     link: Option<UnixStream>,
     socket: PathBuf,
     inbuf: Vec<u8>,
+    /// the Ethernet address of the unit that the carrier has been told
+    told: Option<[u8; 6]>,
     /// the addresses that answers of ours have named, and the name each was given for
     named: HashMap<[u8; 4], String>,
     tx: mpsc::Sender<Resolved>,
@@ -62,6 +67,67 @@ pub fn names(list: &str) -> Vec<String> {
         .map(|n| n.trim_start_matches("*.").trim_matches('.').to_lowercase())
         .filter(|n| !n.is_empty())
         .collect()
+}
+
+/// What a user typed or pasted as a name: an address of a page gives the name in it. An error: not a name we take.
+pub fn host(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    let t = t.split_once("://").map_or(t, |(_, rest)| rest);
+    let t = t.split(['/', '?', '#']).next().unwrap_or_default();
+    let t = t.rsplit('@').next().unwrap_or_default();
+    let t = t.split(':').next().unwrap_or_default();
+    match names(t).as_slice() {
+        [one] if check(one).is_ok() => Ok(one.clone()),
+        _ => Err(format!("\"{}\" is not a name like example.org", text.trim())),
+    }
+}
+
+/// a name of the list as `names` gives it: two parts at least, so that nobody lets all of "com" through
+pub fn check(name: &str) -> Result<(), String> {
+    let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if name.contains('.') && name.split('.').all(label) && !name.split('.').all(|l| l.chars().all(|c| c.is_ascii_digit())) {
+        return Ok(());
+    }
+    Err(format!("\"{name}\": names like example.org (a name stands for all below it, too; a whole ending like \"com\" is not taken, nor an address of numbers)"))
+}
+
+/// A name of the car's maker: the unit's own programs ask for it, never an app. (Not the whole list: nobody has it.)
+pub fn makers(name: &str) -> bool {
+    name.to_lowercase().split('.').any(|l| l.contains("volvo"))
+}
+
+/// the names that were asked for and not answered in the run whose folder this is, the oldest first
+pub fn asked_file(out: &Path) -> PathBuf {
+    out.join("asked.txt")
+}
+/// "on NAMES" or "off", for the running stand-in: it takes the file away and does it
+pub fn wish_file(out: &Path) -> PathBuf {
+    out.join("internet.ask")
+}
+/// what is so now: "on NAMES", "off", or "off: why it could not be switched on"
+pub fn state_file(out: &Path) -> PathBuf {
+    out.join("internet.now")
+}
+
+/// Ask the running stand-in for the way out to these names, or for none. In force within a second.
+pub fn wish(out: &Path, allow: Option<&[String]>) -> Result<(), String> {
+    let text = allow.map_or("off".to_string(), |a| format!("on {}", a.join(" ")));
+    let (file, part) = (wish_file(out), out.join("internet.part"));
+    std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, &file)).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// what `wish` wrote: None: not such a text
+pub fn wished(text: &str) -> Option<Option<Vec<String>>> {
+    match text.trim().split_once(' ').unwrap_or((text.trim(), "")) {
+        ("off", _) => Some(None),
+        ("on", list) => Some(Some(names(list).into_iter().filter(|n| check(n).is_ok()).collect())),
+        _ => None,
+    }
+}
+
+/// whether `passt` is installed; if not, QEMU carries the packets
+pub fn has_passt() -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("passt").is_file()))
 }
 
 pub fn allowed(allow: &[String], name: &str) -> bool {
@@ -117,39 +183,47 @@ pub fn answer(query: &[u8], end: usize, code: u8, found: &[[u8; 4]]) -> Vec<u8> 
 }
 
 impl Gate {
-    /// `dir`: the run's log folder (the socket to passt lies there); `unit`: the unit's address
-    pub fn start(dir: &Path, allow: Vec<String>, unit: [u8; 4], modem: [u8; 4], mac: [u8; 6]) -> Result<Gate, String> {
-        // Not in `dir`: where SELinux confines passt (Fedora), it may make its socket in the user's runtime folder
+    /// `unit`: the unit's address; `modem` and `mac`: whom it takes for its gateway
+    pub fn start(allow: Vec<String>, unit: [u8; 4], modem: [u8; 4], mac: [u8; 6]) -> Result<Gate, String> {
+        // Not in the run's folder: where SELinux confines passt (Fedora), it may make its socket in the user's runtime folder
         // or in /tmp and nowhere else, and it then ends without a word.
-        let _ = dir;
         let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
-        let socket = run.join(format!("ihu-passt-{}.sock", std::process::id()));
+        let socket = run.join(format!("ihu-out-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&socket);
         let ip = |a: [u8; 4]| format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3]);
         let mac = mac.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
         // one client (us), IPv4, no services of its own, no ports of this PC opened towards the unit, and the
         // gateway's address is not this PC (passt would else let the unit reach this PC's own services there)
-        if !crate::sys::HAS_PASST {
-            return Err("network = \"filtered\" needs the program passt, which there is for Linux only (docs/macos.md)".into());
-        }
-        let child = Command::new("passt")
-            .args(["--foreground", "--quiet", "--one-off", "--ipv4-only", "--no-dhcp", "--no-map-gw", "--no-udp", "--no-icmp"])
-            .args(["--tcp-ports", "none", "--address", &ip(unit), "--netmask", "16", "--gateway", &ip(modem), "--mac-addr", &mac])
-            .arg("--socket")
-            .arg(&socket)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("network = \"filtered\" needs the program passt (dnf install passt): {e}"))?;
+        let passt = has_passt();
+        let child = if passt {
+            let mut c = Command::new("passt");
+            c.args(["--foreground", "--quiet", "--one-off", "--ipv4-only", "--no-dhcp", "--no-map-gw", "--no-udp", "--no-icmp"])
+                .args(["--tcp-ports", "none", "--address", &ip(unit), "--netmask", "16", "--gateway", &ip(modem), "--mac-addr", &mac])
+                .arg("--socket")
+                .arg(&socket);
+            c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        } else {
+            // no machine, no processor: a user network and our socket on one hub. No port of this PC is opened.
+            // (At the gateway's address it would reach this PC's own services: `out` never lets a frame to it.)
+            let net = format!("user,id=u,ipv6=off,net=198.18.0.0/16,host={},dns=198.18.32.3,dhcpstart={}", ip(modem), ip(unit));
+            let s = format!("stream,id=s,server=on,addr.type=unix,addr.path={}", socket.to_string_lossy().replace(',', ",,"));
+            Command::new(crate::conf::qemu())
+                .args(["-M", "none", "-nodefaults", "-display", "none", "-monitor", "none", "-serial", "none", "-netdev", &net, "-netdev", &s])
+                .args(["-netdev", "hubport,id=a,hubid=0,netdev=u", "-netdev", "hubport,id=b,hubid=0,netdev=s"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn_ours()
+        };
+        let child = child.map_err(|e| format!("the way out to the internet ({}) does not start: {e}", if passt { "passt" } else { "QEMU" }))?;
         let (tx, rx) = mpsc::channel();
-        let mut g = Gate { allow, child, link: None, socket, inbuf: vec![], named: HashMap::new(), tx, rx, asking: HashMap::new() };
+        let mut g = Gate { allow, child, link: None, socket, inbuf: vec![], told: None, named: HashMap::new(), tx, rx, asking: HashMap::new() };
         let t0 = Instant::now();
         while g.link.is_none() {
             match UnixStream::connect(&g.socket) {
                 Ok(s) => g.link = Some(s),
                 Err(e) if t0.elapsed() > Duration::from_secs(5) || matches!(g.child.try_wait(), Ok(Some(_))) => {
-                    return Err(format!("passt does not take our connection at {} ({e}); try it by hand: passt --foreground --socket {}", g.socket.display(), g.socket.display()));
+                    return Err(format!("the way out to the internet ({}) does not take our connection at {} ({e})", if passt { "passt" } else { "QEMU" }, g.socket.display()));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(20)),
             }
@@ -157,6 +231,12 @@ impl Gate {
         // a write never waits long: a frame is lost then, as on a cable
         let _ = g.link.as_ref().map(|s| s.set_write_timeout(Some(Duration::from_millis(200))));
         Ok(g)
+    }
+
+    /// Another list, in force at once: an address that was named for a name no longer on it is refused from now on.
+    pub fn allow(&mut self, allow: Vec<String>) {
+        self.named.retain(|_, name| allowed(&allow, name));
+        self.allow = allow;
     }
 
     pub fn fd(&self) -> Option<i32> {
@@ -199,11 +279,25 @@ impl Gate {
 
     /// May this frame of the unit's (TCP to `to`) go out? Then it has gone.
     pub fn out(&mut self, frame: &[u8], to: [u8; 4]) -> bool {
-        if !self.named.contains_key(&to) || !public(to) {
+        if frame.len() < 34 || !self.named.contains_key(&to) || !public(to) {
             return false;
         }
         let Some(link) = self.link.as_mut() else { return true };
-        let mut m = (frame.len() as u32).to_be_bytes().to_vec();
+        let mut m = vec![];
+        let mac: [u8; 6] = frame[6..12].try_into().unwrap();
+        if self.told != Some(mac) {
+            // the carrier learns where the unit is from its ARP, and we pass on TCP only: "this address is mine"
+            self.told = Some(mac);
+            m.extend(42u32.to_be_bytes());
+            m.extend([0xff; 6]);
+            m.extend(mac);
+            m.extend([8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
+            m.extend(mac);
+            m.extend(&frame[26..30]);
+            m.extend([0; 6]);
+            m.extend(&frame[26..30]);
+        }
+        m.extend((frame.len() as u32).to_be_bytes());
         m.extend(frame);
         if link.write_all(&m).is_err() {
             // half a frame may be written: the stream is of no use any more
@@ -224,7 +318,8 @@ impl Gate {
                     if !bad.is_empty() {
                         got.notes.push(format!("DNS: {} has addresses that are not in the internet ({} of them): not passed on", r.name, bad.len()));
                     }
-                    for a in &good {
+                    // the list may have become another while this was looked up
+                    for a in good.iter().filter(|_| allowed(&self.allow, &r.name)) {
                         self.named.insert(*a, r.name.clone());
                     }
                     let list = good.iter().map(|a| format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3])).collect::<Vec<_>>().join(", ");
@@ -247,7 +342,7 @@ impl Gate {
                 continue;
             }
             if n == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock {
-                got.notes.push("the way out has ended: passt closed our connection".into());
+                got.notes.push("the way out has ended: its program closed our connection".into());
                 self.link = None;
             }
             break;
@@ -255,7 +350,7 @@ impl Gate {
         while self.inbuf.len() >= 4 {
             let n = u32::from_be_bytes(self.inbuf[..4].try_into().unwrap()) as usize;
             if n > MAX_FRAME {
-                got.notes.push(format!("the way out has ended: passt sent a frame of {n} bytes"));
+                got.notes.push(format!("the way out has ended: its program sent a frame of {n} bytes"));
                 self.link = None;
                 self.inbuf.clear();
                 break;
@@ -264,7 +359,7 @@ impl Gate {
                 break;
             }
             let f: Vec<u8> = self.inbuf.drain(..4 + n).skip(4).collect();
-            // IPv4 only (and passt's ARP for the unit's address, which QEMU's cable carries to the unit)
+            // IPv4 only (and the carrier's ARP for the unit's address, which QEMU's cable carries to the unit)
             if f.len() >= 14 && (f[12..14] == [8, 0] || f[12..14] == [8, 6]) {
                 got.frames.push(f);
             }
@@ -310,6 +405,20 @@ mod tests {
         assert!(allowed(&a, "github.com") && allowed(&a, "RAW.github.com.") && allowed(&a, "api.open-meteo.com"));
         assert!(!allowed(&a, "notgithub.com") && !allowed(&a, "github.com.evil.net") && !allowed(&a, "com") && !allowed(&a, ""));
         assert!(!allowed(&names(""), "github.com"));
+    }
+
+    #[test]
+    fn a_name_is_taken_from_what_was_pasted() {
+        for (text, name) in [(" Example.org ", "example.org"), ("https://api.example.org:8443/v1?x=a.b", "api.example.org"), ("*.example.org", "example.org"), ("http://me@example.org", "example.org")] {
+            assert_eq!(host(text).as_deref(), Ok(name));
+        }
+        for bad in ["", "com", "https://", "a b.org", "192.168.1.1", "ex_ample.org", "a..b"] {
+            assert!(host(bad).is_err(), "{bad}");
+        }
+        assert!(makers("x.VolvoCars.com") && !makers("example.org"));
+        assert_eq!(wished("off"), Some(None));
+        assert_eq!(wished("on a.org  com b.org\n"), Some(Some(vec!["a.org".to_string(), "b.org".into()])));
+        assert_eq!((wished("on"), wished("x")), (Some(Some(vec![])), None));
     }
 
     #[test]
