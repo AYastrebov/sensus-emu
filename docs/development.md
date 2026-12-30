@@ -29,7 +29,7 @@ code survives the unit's address-space switches), `qemu-wfe-order.patch` (the fi
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 54 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 79 passed |
+| `tool/` | `(cd tool && cargo test --release)` | 80 passed |
 | anything with `cfg!`, `libc::` or an outside program in `tool/` or `dim/` | `cargo check --release --target aarch64-apple-darwin --no-default-features` in both | no error (`docs/macos.md`) |
 | `dim/` | `(cd dim && cargo test --release)` | 9 passed |
 | sound | `./ihu tone` | 4 PASS |

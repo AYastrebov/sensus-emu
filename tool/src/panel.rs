@@ -4,7 +4,8 @@
 //! ihu.toml, the tools are `ihu check` and the others, each as a process of its own whose output is shown.
 use crate::conf::{self, err, Res, Settings};
 use crate::qemu;
-use slint::{ComponentHandle, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
+use crate::screen::Screen;
+use slint::{ComponentHandle, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -193,6 +194,45 @@ fn modem_state(out: &Path) -> Option<String> {
 }
 
 /// a P6 picture as QEMU writes it
+enum Touch {
+    Down(i32, i32),
+    Move(i32, i32),
+    Up,
+    Whole(Vec<i32>), // qemu::touch
+}
+
+/// A finger on the unit's screen, from its press to its lifting. It holds QEMU's socket so long, which has one user
+/// at a time.
+struct Finger {
+    q: qemu::Qmp,
+    from: (i32, i32),
+    at: (i32, i32),
+    moved: bool,
+    since: Instant,
+}
+impl Finger {
+    fn put(out: &Path, x: i32, y: i32) -> Res<Finger> {
+        let mut q = qemu::Qmp::open(out)?;
+        q.finger(x as f64, y as f64, None)?;
+        q.finger(x as f64, y as f64, Some(true))?;
+        Ok(Finger { q, from: (x, y), at: (x, y), moved: false, since: Instant::now() })
+    }
+    fn to(&mut self, x: i32, y: i32) -> Res<()> {
+        // a mouse trembles in a click: that is a tap still
+        self.moved |= (x - self.from.0).abs() + (y - self.from.1).abs() > 12;
+        if !self.moved || (x, y) == self.at {
+            return Ok(());
+        }
+        self.at = (x, y);
+        self.q.finger(x as f64, y as f64, None)
+    }
+    fn lift(mut self) -> Res<()> {
+        // the unit's driver asks for the finger's place: a press shorter than this it might not see
+        std::thread::sleep(Duration::from_millis(60).saturating_sub(self.since.elapsed()));
+        self.q.finger(self.at.0 as f64, self.at.1 as f64, Some(false))
+    }
+}
+
 fn ppm(d: &[u8]) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
     let mut fields = vec![];
     let mut i = 0;
@@ -917,32 +957,117 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
         // One thread sends them, one after the other: a touch takes a third of a second, and two at once would
         // mix their presses and releases into something else (two quick taps read as a drag).
         let (out, text) = { (state.borrow().out.clone(), state.borrow().text.clone()) };
-        let (send, touches) = std::sync::mpsc::channel::<Vec<i32>>();
+        // The mouse on the picture goes to the unit as it moves; the buttons below it send whole touches.
+        let (send, touches) = std::sync::mpsc::channel::<Touch>();
         std::thread::spawn(move || {
-            for t in touches {
-                if let Err(e) = qemu::touch(&out, &t) {
+            let mut down: Option<Finger> = None;
+            let mut next = None;
+            while let Some(t) = next.take().or_else(|| touches.recv().ok()) {
+                let done = match t {
+                    Touch::Whole(a) => down.take().map_or(Ok(()), |f| f.lift()).and_then(|_| qemu::touch(&out, &a)),
+                    Touch::Down(x, y) => down.take().map_or(Ok(()), |f| f.lift()).and_then(|_| Finger::put(&out, x, y)).map(|f| down = Some(f)),
+                    Touch::Move(mut x, mut y) => {
+                        // only the newest place counts
+                        loop {
+                            match touches.try_recv() {
+                                Ok(Touch::Move(a, b)) => (x, y) = (a, b),
+                                Ok(other) => break next = Some(other),
+                                Err(_) => break,
+                            }
+                        }
+                        down.as_mut().map_or(Ok(()), |f| f.to(x, y))
+                    }
+                    Touch::Up => down.take().map_or(Ok(()), |f| f.lift()),
+                };
+                if let Err(e) = done {
+                    down = None;
                     say(&text, &format!("touch: {e}"));
                 }
             }
+        });
+        let live = send.clone();
+        ui.on_finger(move |what, x, y| {
+            let (x, y) = (x.clamp(0, 767), y.clamp(0, 1023));
+            let _ = live.send(match what {
+                1 => Touch::Down(x, y),
+                0 => Touch::Move(x, y),
+                _ => Touch::Up,
+            });
         });
         ui.on_touch(move |x0, y0, x1, y1| {
             let clamp = |v: i32, max: i32| v.clamp(0, max);
             let (x0, y0, x1, y1) = (clamp(x0, 767), clamp(y0, 1023), clamp(x1, 767), clamp(y1, 1023));
             let moved = (x1 - x0).abs() + (y1 - y0).abs() > 24;
-            let _ = send.send(if moved { vec![x0, y0, x1, y1] } else { vec![x0, y0] });
+            let _ = send.send(Touch::Whole(if moved { vec![x0, y0, x1, y1] } else { vec![x0, y0] }));
         });
     }
 
-    // the unit's screen, once a second, while it runs without a window of its own
+    // the unit's screen, as fast as the machine paints it, while it runs without a window of its own
+    let live = Arc::new(AtomicBool::new(false));
     {
         let weak = ui.as_weak();
+        let (running, showing, out, live) = { (state.borrow().running.clone(), state.borrow().showing.clone(), state.borrow().out.clone(), live.clone()) };
+        // a picture the window has not taken yet: no second one is sent after it
+        let waiting = Arc::new(AtomicBool::new(false));
+        std::thread::spawn(move || {
+            let mut screen: Option<Screen> = None;
+            let mut asked = Instant::now();
+            loop {
+                if !running.load(Ordering::SeqCst) || !showing.load(Ordering::SeqCst) {
+                    screen = None;
+                    live.store(false, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
+                if screen.is_none() || asked.elapsed() > Duration::from_millis(250) {
+                    asked = Instant::now();
+                    if !screen.as_ref().is_some_and(|s| s.current()) {
+                        screen = Screen::open(&out);
+                    }
+                    live.store(screen.is_some(), Ordering::SeqCst);
+                    if let Some(s) = &screen {
+                        s.ask();
+                    } else {
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                }
+                if let (Some(s), false) = (&mut screen, waiting.load(Ordering::SeqCst)) {
+                    let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(s.w, s.h);
+                    if s.changed() && s.take(picture.make_mut_bytes()) {
+                        waiting.store(true, Ordering::SeqCst);
+                        let (weak, taken) = (weak.clone(), waiting.clone());
+                        let sent = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = weak.upgrade() {
+                                if ui.get_running() {
+                                    ui.set_screen(slint::Image::from_rgba8_premultiplied(picture));
+                                    ui.set_has_screen(true);
+                                }
+                            }
+                            taken.store(false, Ordering::SeqCst);
+                        });
+                        if sent.is_err() {
+                            return; // the window is gone
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+    }
+
+    // what else the machine and the stand-ins leave in files; and the screen once a second, by QEMU's monitor, from
+    // a machine built before it painted for us
+    {
+        let weak = ui.as_weak();
+        let mut shot = Instant::now();
         let (running, showing, out) = { (state.borrow().running.clone(), state.borrow().showing.clone(), state.borrow().out.clone()) };
         let mut dim_seen = None;
         let mut look_seen = None;
         let (mut board_seen, mut speed_seen) = (None, -1.0f32);
         let started = state.borrow().begun.clone();
         std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(700));
+            std::thread::sleep(Duration::from_millis(100));
             if !running.load(Ordering::SeqCst) {
                 (board_seen, speed_seen) = (None, -1.0);
                 continue;
@@ -1009,9 +1134,10 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                     });
                 }
             }
-            if !showing.load(Ordering::SeqCst) {
+            if !showing.load(Ordering::SeqCst) || live.load(Ordering::SeqCst) || shot.elapsed() < Duration::from_millis(800) {
                 continue;
             }
+            shot = Instant::now();
             let file = out.join("panel.ppm");
             let _ = std::fs::remove_file(&file);
             if qemu::monitor(&out, &format!("screendump {}", file.display()), 0.3).is_err() {

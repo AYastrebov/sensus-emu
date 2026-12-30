@@ -271,7 +271,7 @@ pub fn copy_whole(from: &Path, to: &Path) -> Res<()> {
 /// The files one run of the unit writes into its folder of logs. Only these are ever removed from one.
 pub const RUN_FILES: &[&str] = &[
     "ser0.txt", "ser1.txt", "ser2.txt", "ser3.txt", "ser4.txt", "io.txt", "vcm.txt", "qemu.log", "qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "ihu.pid", "speed", "speed.now", "car.send",
-    "speed.now.tmp", "dim.ppm", "dim.ppm.tmp", "dim.txt", "dim.ask", "dim.ask.tmp", "usb.img.part", "sound.file",
+    "speed.now.tmp", "screen.map", "dim.ppm", "dim.ppm.tmp", "dim.txt", "dim.ask", "dim.ask.tmp", "usb.img.part", "sound.file",
 ];
 /// A folder for logs: it is made, or it is one of ours already (it has a lock file or a debug log), or it is
 /// empty. Anything else is somebody's folder, which we do not fill and never clean.

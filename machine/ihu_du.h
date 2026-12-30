@@ -18,6 +18,7 @@
  */
 #include "ui/console.h"
 #include "ui/surface.h"
+#include <sys/mman.h>
 
 #define DU_BASE     0xfeb00000u
 #define DU_DSSR     0x08
@@ -58,7 +59,20 @@ static struct {
     const char *dim_file;   /* IHU_DIM: the picture is also kept in this file */
     uint32_t *dim_pic, *dim_old;
     int64_t dim_written;
+    /*
+     * IHU_SCREEN: the screen for a viewer in another program (the panel), in
+     * a file both map: DU_MAP_* below, the pixels (XRGB) from byte 4096.
+     */
+    uint32_t *map;
+    bool dirty_map;
+    uint32_t asked;
+    int64_t asked_at, mapped;
 } du;
+
+#define DU_MAP_MAGIC 0x53554849u    /* "IHUS" */
+#define DU_MAP_SEQ  3       /* word: odd while a picture is being painted */
+#define DU_MAP_ASK  4       /* word: the viewer counts it up while it looks */
+#define DU_MAP_PIX  1024    /* words */
 
 static uint32_t du_reg(uint32_t off)
 {
@@ -116,6 +130,7 @@ static bool du_write(hwaddr a, uint64_t v)
 }
 
 static void du_dim_file(void);
+static void du_screen_map(void);
 
 static void du_tick(void *opaque)
 {
@@ -131,6 +146,7 @@ static void du_tick(void *opaque)
                 du.dirty2 = true;
             } else {
                 du.dirty = true;
+                du.dirty_map = true;
             }
             ihu_reg_put(DU_BASE + 0x100 * n, mr & ~0x80u);
         }
@@ -138,6 +154,7 @@ static void du_tick(void *opaque)
     du.dssr |= DU_VBK;
     du_irq();
     du_dim_file();
+    du_screen_map();
     timer_mod(du.timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                         NANOSECONDS_PER_SECOND / 60);
 }
@@ -277,10 +294,9 @@ static const GraphicHwOps du_dim_ops = {
     .gfx_update = du_dim_update,
 };
 
-static bool du_update(void *opaque)
+/* the centre display's picture: its planes in their order, over black */
+static void du_paint(uint32_t *out)
 {
-    DisplaySurface *s = qemu_console_surface(du.con);
-    uint32_t *out = surface_data(s);
     uint32_t pr = du_reg(DU_DS1PR), dppr = du_reg(DU_DPPR);
     int i;
 
@@ -292,23 +308,6 @@ static bool du_update(void *opaque)
      */
     if (!pr && !dppr) {
         pr = 0x76531;
-    }
-    /*
-     * Painting and the window's own redraw hold up the processor's thread:
-     * only when a plane has changed its buffer, and once a second anyway.
-     */
-    {
-        int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
-
-        if (!(du.dirty && now - du.painted >= 50) &&
-            now - du.painted < 1000) {
-            return true;
-        }
-        du.dirty = false;
-        du.painted = now;
-    }
-    if (surface_width(s) != DU_W || surface_height(s) != DU_H) {
-        return true;
     }
     for (i = 0; i < DU_W * DU_H; i++) {
         out[i] = 0xff000000;
@@ -325,6 +324,86 @@ static bool du_update(void *opaque)
             du_plane(out, (dppr >> (4 * i) & 7) + 1);
         }
     }
+}
+
+/*
+ * The screen for the panel: at every frame in which a plane changed, twice
+ * a second otherwise (a program may draw into the buffer that is shown), and
+ * only while somebody looks.
+ */
+static void du_screen_map(void)
+{
+    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
+    uint32_t asked;
+
+    if (!du.map) {
+        return;
+    }
+    asked = qatomic_read(&du.map[DU_MAP_ASK]);
+    if (asked != du.asked) {
+        du.asked = asked;
+        du.asked_at = now;
+    }
+    if (!du.asked || now - du.asked_at > 1500 ||
+        now - du.mapped < (du.dirty_map ? 10 : 500)) {
+        return;
+    }
+    du.mapped = now;
+    du.dirty_map = false;
+    qatomic_set(&du.map[DU_MAP_SEQ], du.map[DU_MAP_SEQ] + 1);
+    smp_mb();
+    du_paint(du.map + DU_MAP_PIX);
+    smp_mb();
+    qatomic_set(&du.map[DU_MAP_SEQ], du.map[DU_MAP_SEQ] + 1);
+}
+
+static void du_map_init(const char *file)
+{
+    size_t n = (DU_MAP_PIX + DU_W * DU_H) * 4;
+    int fd = file && *file ? open(file, O_RDWR | O_CREAT | O_TRUNC, 0600) : -1;
+    void *m = MAP_FAILED;
+
+    if (fd >= 0 && ftruncate(fd, n) == 0) {
+        m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+    if (m == MAP_FAILED) {
+        if (file && *file) {
+            warn_report("ihu: no screen for the panel in %s", file);
+        }
+        return;
+    }
+    du.map = m;
+    du.map[1] = DU_W;
+    du.map[2] = DU_H;
+    smp_wmb();
+    qatomic_set(&du.map[0], DU_MAP_MAGIC);
+}
+
+static bool du_update(void *opaque)
+{
+    DisplaySurface *s = qemu_console_surface(du.con);
+
+    /*
+     * Painting and the window's own redraw hold up the processor's thread:
+     * only when a plane has changed its buffer, and once a second anyway.
+     */
+    {
+        int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
+
+        if (!(du.dirty && now - du.painted >= 25) &&
+            now - du.painted < 1000) {
+            return true;
+        }
+        du.dirty = false;
+        du.painted = now;
+    }
+    if (surface_width(s) != DU_W || surface_height(s) != DU_H) {
+        return true;
+    }
+    du_paint(surface_data(s));
     qemu_console_update_full(du.con);
     return true;
 }
@@ -358,6 +437,7 @@ static void du_init(MachineState *machine)
         du.dim_file = NULL;
     }
     du.dim_pic = g_new0(uint32_t, DU_DIM_W * DU_DIM_H);
+    du_map_init(getenv("IHU_SCREEN"));
     du.timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, du_tick, NULL);
     du_tick(NULL);
 }

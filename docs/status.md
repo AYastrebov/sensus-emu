@@ -4,7 +4,7 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 79 in `tool/` and 9 in `dim/`.
+Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 80 in `tool/` and 9 in `dim/`.
 That was on a Mac: on Linux the changes made for the Mac (2026-12-29 and 30) were not run yet, and `./ihu tone` (4 of 4) and `./ihu wifi` passed
 there before them.
 

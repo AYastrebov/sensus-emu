@@ -227,6 +227,7 @@ export component Panel inherits Window {
     in-out property <string> car-range: "520";
     callback run-command();
     callback touch(int, int, int, int);         // from x y to x y, on the unit's 768 x 1024
+    callback finger(int, int, int);             // 1 put down, 0 moved, -1 lifted; x y: as it happens
     callback save-pictures();
     in property <string> shot-note;             // where the last screenshot went
     callback usb(string);                       // in, out, save
@@ -362,16 +363,15 @@ export component Panel inherits Window {
                 }
                 finger := TouchArea {
                     enabled: root.running && root.has-screen;
-                    property <length> x0;
-                    property <length> y0;
+                    function say(what: int) { root.finger(what, self.mouse-x / 1px * root.finger-scale, self.mouse-y / 1px * root.finger-scale); }
                     pointer-event(e) => {
                         if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
-                            self.x0 = self.mouse-x;
-                            self.y0 = self.mouse-y;
-                        } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                            root.touch(self.x0 / 1px * root.finger-scale, self.y0 / 1px * root.finger-scale, self.mouse-x / 1px * root.finger-scale, self.mouse-y / 1px * root.finger-scale);
+                            self.say(1);
+                        } else if e.kind == PointerEventKind.cancel || (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                            self.say(-1);
                         }
                     }
+                    moved => { self.say(0); }
                 }
             }
             HorizontalLayout {

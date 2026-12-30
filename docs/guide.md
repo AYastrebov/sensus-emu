@@ -50,7 +50,7 @@ tap it away.
 
 `./ihu panel` is a window for all of it:
 
-- **Left**: the unit's screen (click = tap, drag = swipe; it grows with the window), buttons for the apps view, Back,
+- **Left**: the unit's screen (the mouse is the finger, from its press to its release; the picture grows with the window), buttons for the apps view, Back,
   the top view and a screenshot (PNG into `shots/`), and the car's speed.
 - **Top right**: the state with the unit, network and other choices as tags, and Start/Stop. Under it the driver
   display card: one line; "Show the contents" opens the display itself, drawn by `./ihu-dim` from your display's
