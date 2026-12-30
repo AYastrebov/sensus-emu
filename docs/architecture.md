@@ -42,6 +42,7 @@ applies eight small patches to QEMU itself. Each file's head comment says what t
 | `ihu_gl.h`, `ihu_gles.h` | graphics: traps at the entry points of the unit's EGL and OpenGL ES libraries; each call runs on the PC's OpenGL ES 3 | the unit's GPU (PowerVR G6400) is not modelled at all |
 | `ihu_du.h` | the display unit: planes to two QEMU screens (768x1024 centre, 640x480 for the driver display) | repaints only on a new frame |
 | `ihu_lvs.h` | the serial link to the centre display: where touches come from | `notes/lvs-link.md` |
+| `ihu_bt.h` | the Bluetooth chip on a serial port: healthy, and no phone near | `notes/bluetooth.md` |
 | `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors) | `notes/subcpu-*.md` |
 | `ihu_sata.h` | the SATA controller and one ATA disk | the unit sets an ATA password; it is kept and checked |
 | `ihu_eth.h` | Ethernet: controller, PHY, and the switch chip the unit sets up over I2C | frames go to the tool through a socket |

@@ -26,7 +26,7 @@ Needs about 10 GB free, most of it for the dump (7 GB); QEMU's source and build 
    before the first run: they are copied onto the hard disk when it is made (later: `./ihu essential`).
 7. **Your unit**: `./ihu import /path/to/emmc-dump`. The first `./ihu` builds the tool, silently, for a minute or
    two. Then `./ihu doctor` names what is missing.
-8. **Try it**: `./ihu check` (54 PASS; without the libraries of step 6 one point fails), then `./ihu panel`.
+8. **Try it**: `./ihu check` (55 PASS; without the libraries of step 6 one point fails), then `./ihu panel`.
 9. **Faster**, if you like: `machine/pgo.sh`, about five minutes in which the emulator must not be used. The start
    then takes about 33 s instead of 45. Again after each `ninja` that built something.
 

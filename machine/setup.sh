@@ -3,7 +3,7 @@
 # Again after a new clone of qemu-src (v11.1.0). Build: ninja -C build qemu-system-arm, in the folder above
 set -e
 M=$(cd "$(dirname "$0")" && pwd); D=$(dirname "$M"); S=$D/qemu-src
-for f in ihu_h2.c ihu_gl.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done
+for f in ihu_h2.c ihu_gl.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_bt.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done
 grep -q ihu_h2 "$S/hw/arm/meson.build" || echo "arm_common_ss.add(when: 'CONFIG_IHU_H2', if_true: files('ihu_h2.c'))" >> "$S/hw/arm/meson.build"
 grep -q IHU_H2 "$S/hw/arm/Kconfig" || cat >> "$S/hw/arm/Kconfig" <<'K'
 

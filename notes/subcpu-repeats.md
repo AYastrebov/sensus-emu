@@ -173,5 +173,3 @@ HMIManager's camera service is "ready" only when six things have arrived (**read
 - `B801`: the name "resource group" and the meaning of group 7 are inferred from HMIManager's use.
 - `A804` against `A805`, and the value codes of `A801` and `A103`.
 - Radio: what it asks its tuner for does not show on this link at all, so it goes another way (not read).
-- Whether a home-screen tile that stays at its "loading" text waits for the vehicle processor: if so, for one
-  of the messages QtArbiter is routed (`subcpu-messages.md`), and none of those answers a repeated command.
