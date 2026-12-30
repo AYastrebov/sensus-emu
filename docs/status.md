@@ -7,7 +7,7 @@ many of those readings were done once, by one reader.
 Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 83 in `tool/` and 10 in `dim/`,
 `./ihu tone` 4 of 4 and `./ihu wifi`: on Linux, 2026-12-30, with the changes made for the Mac in. On a Mac the two checks and the tests passed
 before the last merge (80 tests there); `tone` and `wifi` were not run there.
-With the Bluetooth chip in, 2026-12-30, on a Mac only: `./ihu check` 55 of 55 (one processor, and four) and the 83 tests of `tool/`.
+With the Bluetooth chip in, 2026-12-30, on a Mac and on Linux: `./ihu check` 55 of 55 (one processor, and four) and the 83 tests of `tool/`. On Linux also `./ihu wifi`, and a start in 31 to 34 s after `machine/pgo.sh` (30 to 31 s before the chip).
 
 ## The unit itself
 
@@ -20,7 +20,7 @@ With the Bluetooth chip in, 2026-12-30, on a Mac only: `./ihu check` 55 of 55 (o
 | Storage | eMMC (read-only dump), a hard disk of ours with nine partitions, serial flash, RAM disk | the disk is empty: no maps, speech, Gracenote or the apps the dumped unit had; no real disk dump was tried |
 | USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running; an Xbox One S pad (`ihu pad`), for an app that brings a driver | the pad following a real one with buttons pressed; phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
 | Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor |
-| Bluetooth | the unit sets its chip up, says that no phone is connected, searches and finds none (`notes/bluetooth.md`; on a Mac, not yet run on Linux) | phones: no radio, no pairing |
+| Bluetooth | the unit sets its chip up, says that no phone is connected, searches and finds none (`notes/bluetooth.md`; on a Mac and on Linux; the search was tried on a Mac only) | phones: no radio, no pairing |
 | Tuner, MOST, cameras | | no models |
 | Reset | every device is reset | ignition off was never sent (it ends the run) |
 

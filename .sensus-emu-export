@@ -40,6 +40,7 @@ libs/README.md
 LICENSE
 machine/angle.sh
 machine/ihu_apix.h
+machine/ihu_bt.h
 machine/ihu_du.h
 machine/ihu_eth.h
 machine/ihu_gles.h
@@ -64,6 +65,7 @@ machine/qemu-usb-settle.patch
 machine/qemu-wfe-order.patch
 machine/qt5cored_str.c
 machine/setup.sh
+notes/bluetooth.md
 notes/console.md
 notes/dim-app-api.md
 notes/dim-link.md
