@@ -1,18 +1,20 @@
-//! What differs between operating systems, in one place. Linux is where all of it was run; the other branches
-//! are written for macOS and marked "not run" where no Linux run can show them (docs/macos.md).
+//! What differs between operating systems, in one place. Run on Linux and on macOS; a branch that was not
+//! run on its system says so (docs/macos.md).
 use crate::conf::Res;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-/// QEMU's window: GTK, and Cocoa on a Mac (not run)
+/// QEMU's window: GTK, and Cocoa on a Mac
 pub const WINDOW: &str = if cfg!(target_os = "macos") { "cocoa" } else { "gtk" };
 
 /// QEMU's sound output to the PC's own sound. `sink`: another output than the default one, where the system has
 /// names for them (PipeWire; for a test, a null sink).
 pub fn sound(sink: Option<&str>) -> String {
     if cfg!(target_os = "macos") {
-        // not run
+        // opened without an error; nobody has listened to it yet
         "coreaudio,id=snd,out.frequency=48000".to_string()
     } else {
         let sink = sink.map(|s| format!(",out.name={}", s.replace(',', ",,"))).unwrap_or_default();
@@ -120,6 +122,36 @@ pub fn copy(from: &Path, to: &Path) -> Res<()> {
     dst.set_len(len).map_err(|e| fail(to, e))?;
     drop(dst);
     writable(to, true)
+}
+
+/// Room for a burst of frames in a local datagram socket. A Mac gives such a socket 4 KB, two or three frames, and
+/// QEMU throws a frame away that finds the queue full there.
+pub fn roomy(sock: &UnixDatagram) {
+    if cfg!(target_os = "macos") {
+        use std::os::fd::AsRawFd;
+        let size: libc::c_int = 1 << 20;
+        unsafe { libc::setsockopt(sock.as_raw_fd(), libc::SOL_SOCKET, libc::SO_RCVBUF, (&raw const size).cast(), std::mem::size_of_val(&size) as libc::socklen_t) };
+    }
+}
+
+/// One frame to a local datagram socket. Ok(false): the reader's queue stayed full for `wait` and the frame is lost.
+/// Linux waits by itself (the socket's write timeout, which must be `wait`); a Mac says ENOBUFS at once, so the
+/// waiting is done here.
+pub fn send_frame(sock: &UnixDatagram, frame: &[u8], to: &Path, wait: Duration) -> std::io::Result<bool> {
+    let t = Instant::now();
+    loop {
+        match sock.send_to(frame, to) {
+            Ok(_) => return Ok(true),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Ok(false),
+            Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => {
+                if t.elapsed() >= wait {
+                    return Ok(false);
+                }
+                std::thread::sleep(Duration::from_micros(500));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// The desktop's own chooser for a file or a folder: `zenity` on Linux, AppleScript on a Mac. None: nothing chosen.

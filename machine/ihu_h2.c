@@ -1003,6 +1003,47 @@ static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
     return r;
 }
 
+/*
+ * The serial ports' output goes out by the line, or 5 ms after its first
+ * character: the unit writes half a million of them in a start, and one
+ * write() each took the processor's thread 3 % of its time. Both ends hold
+ * the BQL.
+ */
+static struct {
+    uint8_t b[256];
+    int n;
+    QEMUTimer *t;
+} ser_out[NSER];
+
+static void ser_flush(void *opaque)
+{
+    int s = (uintptr_t)opaque;
+
+    if (ser_out[s].n) {
+        qemu_chr_fe_write_all(&ihu.chr[s], ser_out[s].b, ser_out[s].n);
+        ser_out[s].n = 0;
+    }
+}
+
+static void ser_flush_all(Notifier *n, void *data)
+{
+    for (int s = 0; s < NSER; s++) {
+        ser_flush((void *)(uintptr_t)s);
+    }
+}
+
+static Notifier ser_exit;
+
+static void ser_put(int s, uint8_t c)
+{
+    ser_out[s].b[ser_out[s].n++] = c;
+    if (c == '\n' || ser_out[s].n == sizeof(ser_out[s].b)) {
+        ser_flush((void *)(uintptr_t)s);
+    } else if (ser_out[s].n == 1) {
+        timer_mod(ser_out[s].t, qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 5);
+    }
+}
+
 static void io_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
 {
     hwaddr a = (uintptr_t)opaque + off, so;
@@ -1014,8 +1055,7 @@ static void io_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         return;
     }
     if (s >= 0 && so == (s == 1 ? 0x0c : s == 3 ? 0x20 : 0x40)) {
-        uint8_t c = val;
-        qemu_chr_fe_write_all(&ihu.chr[s], &c, 1);
+        ser_put(s, val);
         return;
     }
     if (mmc_write(a, val, size) || qspi_write(a, val, size) ||
@@ -1214,7 +1254,11 @@ static void ihu_h2_init(MachineState *machine)
 
     for (n = 0; n < NSER; n++) {
         qemu_chr_fe_init(&ihu.chr[n], serial_hd(n), &error_abort);
+        ser_out[n].t = timer_new_ms(QEMU_CLOCK_REALTIME, ser_flush,
+                                    (void *)(uintptr_t)n);
     }
+    ser_exit.notify = ser_flush_all;
+    qemu_add_exit_notifier(&ser_exit);
     nor_init();
     du_init(machine);
     sub_init();

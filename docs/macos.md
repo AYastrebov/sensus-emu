@@ -1,65 +1,95 @@
-# macOS: what is prepared, and what is left to do on a Mac
+# macOS
 
-State of 2026-12-29: **nothing here was run on a Mac.** The emulator runs on Linux. This page says what was changed
-so that a port is a short job, what was checked on Linux and how, and the steps left for whoever sits at a Mac.
-An Apple-silicon Mac gets no shortcut from its ARM processor: the unit is 32-bit ARMv7 with devices we model, and
-that runs translated everywhere.
+It runs on a Mac, drawn by the Mac's GPU through Metal. Run on 2026-12-29 and 30 on one: Apple M2 Max, macOS 27.3, Xcode
+27.3's clang 21, Rust 1.99.1. An Intel Mac was not tried (`machine/angle.sh` has its download, unused so far).
 
-## Prepared, and checked on Linux
+## Set up
 
-| What | Before | Now | How it was checked on Linux |
-|---|---|---|---|
-| Partition tables | `sfdisk` (Linux only) | own code, `tool/src/mbr.rs` | a test compares its bytes with `sfdisk`'s for the hard disk's layout; `./ihu check` 54 of 54 on a disk made so; all nine volumes mount |
-| File systems | `mkfs.vfat` (Linux only) | `mformat` of mtools (Homebrew has it) | the same check; Stopwatch installed and opened on such a disk; a stick made so mounts as `\UH10` |
-| Copying a disk or a dump | GNU `cp --reflink`, `chmod`, `truncate` | Rust (`sys::copy` keeps empty stretches empty on any file system) | a test: same bytes, a 64 MiB file with two words in it takes under 8 MiB |
-| A started machine ends with the tool | `prctl`, Linux only | where there is no `prctl`: a small shell guard beside the two (`sys::guard`) | `IHU_GUARD=1` uses the guard **instead of** `prctl`: the tool was killed with `kill -9`, the machine ended within 4 s and the guard after it; no guard is left after a normal end |
-| Finding a running machine | `/proc/PID/cmdline` | elsewhere `ps -o command= -p PID` | a test runs both ways on Linux and compares |
-| The PC's graphics | Mesa's display without a window system | without it, or with `IHU_EGL=default`: the EGL library's default display; drawing goes to pbuffers either way | `IHU_EGL=default ./ihu check`: 54 of 54, and a 3D app ran. On Linux that is still Mesa, so it shows the code path, not ANGLE |
-| Window, sound | GTK, PipeWire | on a Mac: `cocoa`, `coreaudio` (`sys::WINDOW`, `sys::sound`) | only that Linux still gets what it had |
-| Set-up script | GNU `sed -i`; GTK and GCC flags fixed | `awk`; window toolkit and flags by `uname` | run on a new QEMU clone on Linux, also on a tree set up before the USB hosts: same configuration as before |
-| `ihu-dim` launcher | `readlink -f` | `cd` and `pwd` | run on Linux |
-| Rust code for macOS | never compiled | type-checks for `aarch64-apple-darwin` | `cargo check --target aarch64-apple-darwin --no-default-features` in `tool/` and `dim/`: no error. That leaves out the panel, the MCP server and `ihu-dim`'s window, whose C parts need a Mac's compiler |
+Needs about 10 GB free, most of it for the dump (7 GB); QEMU's source and build take 0.6 GB.
 
-## Left to do, on a Mac
+1. **Apple's compiler**: `xcode-select --install`.
+2. **Homebrew's packages**:
+   `brew install ninja meson pkg-config glib pixman libslirp dtc mtools imagemagick`
+3. **Rust 1.95 or newer** (Slint asks for it): `rustup toolchain install stable`, then `rustc --version` in this
+   folder. If it still names an older one: `rustup override set stable`.
+4. **The source**:
 
-In this order; each step says what success looks like.
+   ```sh
+   git clone https://github.com/AYastrebov/sensus-emu.git && cd sensus-emu
+   git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+   ```
 
-1. **Tools.** Xcode's command-line tools, Homebrew: `ninja meson pkg-config glib pixman libepoxy libslirp mtools
-   imagemagick llvm rust`. `llvm` gives `clang` with the Windows target, `ld.lld` and `llvm-objcopy` for
-   `console/build.sh` and `test/*/build.sh`.
-2. **QEMU without graphics.** `machine/setup.sh && ninja -C build qemu-system-arm`. The script takes Cocoa and plain
-   `-O3` on a Mac. Then `./ihu import DUMP` and `IHU_GL=off ./ihu run 120`: the unit must reach
-   `<Startup> WinMain End` in `out/ser0.txt`. This proves machine, tool, disk code and stand-ins, with a black screen.
-   Likely first trouble: `--disable-pie` and `--enable-lto` are left to configure's defaults there; a flag that
-   clang refuses goes into the `Darwin)` branch of `setup.sh`.
-3. **`./ihu check`.** Expect the graphics points to fail and the rest to pass. A failure elsewhere is a real
-   difference: the guard, `ps`, mtools' version.
-4. **Graphics: ANGLE.** macOS has no EGL and no OpenGL ES. ANGLE gives both (ES 3.0 over Metal), as `libEGL.dylib`
-   and `libGLESv2.dylib`. Open questions, none looked into:
-   - where the libraries come from (no Homebrew formula known; a Chromium build has them, or ANGLE built from source);
-   - whether Homebrew's `libepoxy` has EGL in it on a Mac (`machine/ihu_gles.h` includes `epoxy/egl.h`); if not,
-     build libepoxy with `-Degl=yes` against ANGLE's headers, or include ANGLE's `EGL/egl.h` and `GLES3/gl3.h`
-     directly in place of epoxy in that one file;
-   - how QEMU's build finds them (`--extra-cflags`, `--extra-ldflags` in `setup.sh`).
-   `host_init()` in `machine/ihu_gles.h` already takes the default display when Mesa's is not there. Success: the
-   home screen in `./ihu shot`, then `./ihu check` 54 of 54.
-   Expect differences in what the unit's programs may use: extensions and texture formats ANGLE lacks
-   (`./ihu run` with `IHU_GLLOG=2000` names the calls), and speed, as every frame is read back.
-5. **Window and sound.** `./ihu run 300 --window`: touches must land where they are made (Cocoa scales on Retina
-   screens). `./ihu tone --sound on`: CoreAudio. `IHU_SOUND_SINK` has no meaning there.
-6. **The parts with C in them.** `cargo build --release` in `tool/` (the panel: Slint; the MCP server: QuickJS) and
-   `dim/` (the window: minifb). All three name macOS as supported; none was built there.
-7. **Filtered internet.** `passt` is a Linux program, so `--net filtered` answers with an error on a Mac. A
-   replacement has to carry TCP for the gate in `tool/src/gate.rs`: QEMU's own user network behind the gate, or a
-   relay in the tool. Not designed.
-8. **Speed.** `machine/pgo.sh` is GCC's profile-guided build; clang's works differently (`-fprofile-generate`,
-   `llvm-profdata merge`, `-fprofile-use`). How much it gains on a Mac is unknown.
+5. **The machine**: `machine/setup.sh && ninja -C build qemu-system-arm`. The script patches QEMU, puts ANGLE into
+   `angle/` (121 MB download, 26 MB kept) and runs configure; the build took 1.5 min on that Mac. Then
+   `build/qemu-system-arm -M help` lists `ihu-h2`.
+6. **The two libraries for apps** into `libs/`, if you have them ([`libs/README.md`](../libs/README.md)). Do it
+   before the first run: they are copied onto the hard disk when it is made (later: `./ihu essential`).
+7. **Your unit**: `./ihu import /path/to/emmc-dump`. The first `./ihu` builds the tool, silently, for a minute or
+   two. Then `./ihu doctor` names what is missing.
+8. **Try it**: `./ihu check` (54 PASS; without the libraries of step 6 one point fails), then `./ihu panel`.
+9. **Faster**, if you like: `machine/pgo.sh`, about five minutes in which the emulator must not be used. The start
+   then takes about 33 s instead of 45. Again after each `ninja` that built something.
 
-## For whoever does it
+After a `git pull`: `machine/setup.sh && ninja -C build qemu-system-arm` again, and `machine/pgo.sh` if you use it; the
+tool rebuilds itself.
 
-- Everything that differs between systems is in `tool/src/sys.rs`; a new difference goes there, with `cfg!` and a
-  note "not run" until it was.
-- `IHU_GUARD=1` and `IHU_EGL=default` exist so that the second way of each can be run on Linux. Keep them working.
-- Check from Linux that the Mac side still compiles: `rustup target add aarch64-apple-darwin`, then
-  `cargo check --release --target aarch64-apple-darwin --no-default-features` in `tool/` and in `dim/`.
-- When a step above is done, say so here and in `docs/status.md`, with what was run.
+| When this happens | Do this |
+|---|---|
+| `rustc 1.xx is not supported by the following packages` | step 3 |
+| configure: `Could not provide build dependency 'qemu.qmp'`, `SSL module is not available` | your `python3` has no TLS (often one of pyenv's). `setup.sh` takes Homebrew's instead; without one, `brew install python`, or name one: `PYTHON=/path/to/python3 machine/setup.sh` |
+| `ninja: error: loading 'build.ninja'` | configure failed: read what `machine/setup.sh` printed last, and `build/meson-logs/meson-log.txt` |
+| `... does not fit ... nothing of it was applied` | `qemu-src` is not QEMU 11.1.0, was changed, or holds half of a patch from an older `setup.sh`. If nothing in it is yours: delete `qemu-src`, clone it again (step 4), then step 5 |
+| `pgo.sh did not get to its end` | a training start failed: its logs are in `out/pgo1` and `out/pgo`. The script has built the emulator again as it was before; a last line that says `that failed too` means it has not: do step 5 again |
+| `angle.sh: the download is not the expected file` | an incomplete download or a proxy's page: run `machine/setup.sh` again |
+| `... has files and is no folder of logs of ours` | give the run a folder of its own: `-o out/NAME` |
+
+## How it differs from Linux
+
+| What | On a Mac | Where |
+|---|---|---|
+| Graphics | macOS has no OpenGL ES and Homebrew's libepoxy no EGL. ANGLE gives both and draws through Metal; the unit's shaders are translated by it. Its Metal way is asked for by name; `IHU_EGL=default` leaves the choice to ANGLE. `IHU_GLLOG=5` prints who draws: `ANGLE Metal Renderer: ...` | `machine/ihu_gles.h`, `machine/angle.sh`, `setup.sh` |
+| Where ANGLE comes from | Electron 43.10.1, checked by SHA-256: Chromium's build. Electron 44 and later have no separate libraries any more | `machine/angle.sh` |
+| App Nap | macOS put the emulator on background priority once its window had not been in front for half a minute (thread priority 31 to 4; the home screen after more than 80 s). A patch opts out: 49 s in the same run | `machine/qemu-cocoa-nap.patch` |
+| Four processors | the start took far longer than with one, and about every second one hung for ever after `NEventWatcher ... Suspend for Snapshot`. Most time went to threads that macOS puts to sleep at once on a taken lock, and the wait before a sleep in `WFE` was counted in `cpu_relax()`, which is far shorter on ARM than on x86. Both now wait a moment first. That the hang is the unit's own programs missing each other when it is too slow is read from the order in the logs, not proven | `machine/qemu-mac-lock.patch`, `qemu-wfe-order.patch` |
+| An event between processors | a missing memory barrier in our `WFE`/`SEV` change could lose one on any ARM host; x86 orders it by itself. Found by reading, it was not the cause of the hang | `machine/qemu-wfe-order.patch` (applied on Linux too) |
+| The network's local sockets | hold 4 KB, and a full one is an error at once (`ENOBUFS`) where Linux waits: we wait ourselves, and make our own socket larger | `sys::send_frame`, `sys::roomy` |
+| Running translated code | macOS lets a thread either write such memory or run it, and QEMU switched before every block. Now only when it is needed | `machine/qemu-lookup.patch` (the rest of it is for Linux too) |
+| The profile-guided build | clang's: Xcode's `llvm-profdata` puts the counts of two starts together | `machine/pgo.sh` |
+| Python for QEMU's configure | needs TLS; `setup.sh` looks for another one when `python3` has none (pyenv) | `machine/setup.sh` |
+| Ending with the tool, finding a running unit | a guard shell, `ps` | `tool/src/sys.rs` |
+
+## What was run
+
+The first three rows, and `tool/`'s tests, again on 2026-12-30 with the faster build. The others were run the day before,
+on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
+
+| What | Result |
+|---|---|
+| `./ihu check`, and with `--smp 4` | 54 PASS each |
+| eight starts with `--smp 4`, two at a time | all reached `WinMain End`, in 51 to 56 s; four more after `pgo.sh`, one at a time: 39 to 42 s |
+| `./ihu bench` on an M2 Max | `WinMain End` after 32.5 and 34.3 s with `pgo.sh`; 45 to 46 s before that and `qemu-lookup.patch` (Linux: about 33 s with `pgo.sh`, 40 s without, on another PC) |
+| `cargo test --release` in `tool/` and `dim/` | 80 and 9 passed |
+| `./ihu try` with Stopwatch 0.1.7-beta | installed, opened, first frame, picture right |
+| `./ihu run --window` | opens at 384x512 points, 768x1024 pixels on a Retina screen; the picture is right |
+| the panel's screen, measured from outside it (2026-12-30) | a tap's first change 205 to 240 ms after the press, 15 to 18 pictures while a tile opens; about 25 a second in a swipe. Before: one picture a second, and a swipe sent at its end |
+| `./ihu-dim import`, `render` | the display's own look |
+| `./ihu panel`, `./ihu mcp` | the panel opens and is drawn right, no button was pressed; the server answers `initialize` and `tools/list` |
+
+## Open
+
+1. **A click in QEMU's own window.** Only clicks made by a program were tried and none arrived, which says nothing
+   about real ones: Cocoa takes a click after it has seen the pointer enter the window. `./ihu tap` works.
+2. **Sound.** `--sound on` starts with CoreAudio and reports nothing wrong; nobody listened, and `./ihu tone` was not
+   run (it needs sensus-kit, sensus-ihu, clang and lld).
+3. **Filtered internet.** `passt` is a Linux program: `--net filtered` answers with an error. A replacement has to
+   carry TCP for the gate in `tool/src/gate.rs`. Not designed.
+4. **Not tried**: the panel's Start and file buttons, `ihu-dim window`, USB sticks, `ihu cmd` and `console`, 3D apps.
+5. **Speed.** What is left at the top is the search for the next block of translated code (`helper_lookup_tb_ptr`) and
+   reading each finished picture back from Metal (about 7 % of the processor's thread). Tried, no gain: keeping
+   global pages over a change of address space (most flushes are the unit's own `TLBIALLIS`), and QEMU without
+   `-fzero-call-used-regs` once `pgo.sh` has run.
+6. **A package**, as the Linux one: the workflow builds none for a Mac.
+
+A new difference between the systems goes into `tool/src/sys.rs`. `IHU_GUARD=1` and `IHU_EGL=default` run the second
+way of each on Linux. `IHU_GL=off` in the environment is not passed on by `ihu`; the setting is `graphics = false`,
+and the unit then stops early in its start.

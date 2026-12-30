@@ -50,7 +50,7 @@ The package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.3
 was tried on Fedora 45, nowhere else. It needs GTK 3, libepoxy, Mesa, libslirp, PipeWire's library and `mtools`.
 Its unit starts in about 40 s; a build of your own with `machine/pgo.sh` is faster.
 
-**From source**:
+**From source on Linux**:
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
@@ -60,7 +60,25 @@ machine/setup.sh && ninja -C build qemu-system-arm   # once: the machine into QE
 ./ihu panel
 ```
 
-Then:
+**On a Mac** (Apple silicon; from source, there is no package), with [Homebrew](https://brew.sh) and
+[rustup](https://rustup.rs) installed:
+
+```sh
+xcode-select --install               # Apple's compiler, if it is not there yet
+brew install ninja meson pkg-config glib pixman libslirp dtc mtools imagemagick
+rustup toolchain install stable      # Rust 1.95 or newer
+git clone https://github.com/AYastrebov/sensus-emu.git && cd sensus-emu
+git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+machine/setup.sh && ninja -C build qemu-system-arm   # once; also downloads ANGLE (OpenGL ES through Metal)
+./ihu import /path/to/emmc-dump
+./ihu doctor
+machine/pgo.sh                       # optional, 5 min: the start takes 33 s instead of about 45
+./ihu panel
+```
+
+What to do when a step fails, and what does not work on a Mac: [`docs/macos.md`](docs/macos.md).
+
+Then, on both:
 
 ```sh
 ./ihu try path/to/your-app --window  # sideload an app and open it, in one step
@@ -89,7 +107,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 | What works, what does not, how sure each statement is | [`docs/status.md`](docs/status.md) |
 | How it is built: the machine, the stand-ins, the data that flows between them | [`docs/architecture.md`](docs/architecture.md) |
 | Changing it: build, checks, debugging, adding a device or a car signal | [`docs/development.md`](docs/development.md) |
-| macOS: what is prepared for it and what is left to do there (it runs on Linux only) | [`docs/macos.md`](docs/macos.md) |
+| macOS: how to build it there, what was run, what is open | [`docs/macos.md`](docs/macos.md) |
 | Coding agents | [`AGENTS.md`](AGENTS.md); the MCP server: [`notes/mcp.md`](notes/mcp.md) |
 | The driver display re-created | [`dim/README.md`](dim/README.md) |
 | The protocols, as read from the unit's code | [`notes/`](notes/) (list in `docs/architecture.md`) |
@@ -97,7 +115,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 
 ## What the PC needs
 
-Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
+A Mac: [`docs/macos.md`](docs/macos.md). Otherwise Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
 and `mtools`. For single features: `passt` (filtered internet), PipeWire (sound on the PC),
 ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https://github.com/AYastrebov/sensus-kit)
 (the console agent and the test programs). Apps also need two libraries that are not included: `libs/README.md`.

@@ -21,8 +21,15 @@
  * for it; a call that asks for more gets an OpenGL error, as do the exports
  * that have no function here (h_unhandled).
  */
+#ifdef __APPLE__
+/* macOS has no OpenGL ES; ANGLE draws it through Metal (machine/angle.sh) */
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#else
 #include <epoxy/gl.h>
 #include <epoxy/egl.h>
+#endif
 
 #define GL_NATTR    16
 #define GL_MAX_IN   (512u << 20)    /* most of the caller's memory one call brings over */
@@ -241,6 +248,10 @@ static void host_probe(void)
         if (e) {
             host.exts = g_strdup(e);
         }
+        if (getenv("IHU_GLLOG")) {
+            fprintf(stderr, "ihu-gl: drawn by: %s\n",
+                    (const char *)glGetString(GL_RENDERER));
+        }
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &v);
         host.max_tex = MAX(v, 0);
         eglMakeCurrent(host.dpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
@@ -263,15 +274,32 @@ static bool host_init(void)
         EGL_STENCIL_SIZE, 8, EGL_NONE
     };
     EGLint n = 0;
-
     const char *how = getenv("IHU_EGL");
 
+#ifdef __APPLE__
+    /*
+     * ANGLE, asked for by name to draw through Metal: its own choice may be
+     * the system's old OpenGL. IHU_EGL=default leaves the choice to it.
+     */
+    if (!(how && !strcmp(how, "default"))) {
+        static const EGLAttrib metal[] = {
+            0x3203 /* EGL_PLATFORM_ANGLE_TYPE_ANGLE */,
+            0x3489 /* EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE */, EGL_NONE
+        };
+
+        host.dpy = eglGetPlatformDisplay(0x3202 /* EGL_PLATFORM_ANGLE_ANGLE */,
+                                         (void *)EGL_DEFAULT_DISPLAY, metal);
+        how = "ANGLE, Metal";
+    } else {
+        host.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        how = "default";
+    }
+#else
     /*
      * Where the pictures are drawn: Mesa's display without a window system,
-     * which is what Linux has. Without it (macOS: EGL and OpenGL ES 3 come
-     * from ANGLE there, which has no such display), or with IHU_EGL=default,
-     * the EGL library's default display; all drawing goes to pbuffers either
-     * way, so no window is needed. The second way was run on Linux only.
+     * which is what Linux has. Without it, or with IHU_EGL=default, the EGL
+     * library's default display; all drawing goes to pbuffers either way, so
+     * no window is needed.
      */
     if (!(how && !strcmp(how, "default")) &&
         epoxy_has_egl_extension(EGL_NO_DISPLAY,
@@ -283,6 +311,7 @@ static bool host_init(void)
         host.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         how = "default";
     }
+#endif
     if (getenv("IHU_GLLOG")) {
         fprintf(stderr, "ihu-gl: the PC's EGL display: %s\n", how);
     }

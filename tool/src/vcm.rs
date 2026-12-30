@@ -486,6 +486,9 @@ fn now_utc() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// how long a frame waits for room in QEMU's queue
+const SEND_WAIT: Duration = Duration::from_millis(20);
+
 impl Vcm {
     fn say(&mut self, text: &str) {
         let _ = writeln!(self.log, "{:8.2} {text}", self.t0.elapsed().as_secs_f64());
@@ -502,11 +505,9 @@ impl Vcm {
         }
         // An error is nothing to act on: QEMU is not there yet, or gone. But a queue that is full (QEMU is alive
         // and not reading: stopped, or the unit's network is not up) must not hold us for ever: the socket
-        // gives up after a moment (see `start`), the frame is lost as on a cable, and we go on.
-        if let Err(e) = self.sock.send_to(&frame, &self.theirs) {
-            if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) {
-                self.dropped.set(self.dropped.get() + 1);
-            }
+        // gives up after a moment (SEND_WAIT), the frame is lost as on a cable, and we go on.
+        if let Ok(false) = crate::sys::send_frame(&self.sock, &frame, &self.theirs, SEND_WAIT) {
+            self.dropped.set(self.dropped.get() + 1);
         }
     }
     /// say once when frames begin to be lost, and then at each hundred
@@ -873,8 +874,9 @@ pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::
     let _ = std::fs::remove_file(theirs);
     let sock = UnixDatagram::bind(ours).map_err(|e| format!("{}: {e}", ours.display()))?;
     sock.set_read_timeout(Some(Duration::from_millis(100))).map_err(|e| e.to_string())?;
+    crate::sys::roomy(&sock);
     // sending never waits long: see `send`
-    sock.set_write_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
+    sock.set_write_timeout(Some(SEND_WAIT)).map_err(|e| e.to_string())?;
     let file = std::fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let mut v = Vcm {
         sock,
@@ -1136,7 +1138,7 @@ mod tests {
         let qemu = UnixDatagram::bind(dir.join("qemu.sock")).unwrap();
         qemu.set_nonblocking(true).unwrap();
         let sock = UnixDatagram::unbound().unwrap();
-        sock.set_write_timeout(Some(Duration::from_millis(20))).unwrap();
+        sock.set_write_timeout(Some(SEND_WAIT)).unwrap();
         let car = Arc::new(crate::drive::Drive::new(crate::drive::Route::round(57.7089, 11.9746), 0.0));
         let v = Vcm {
             sock,

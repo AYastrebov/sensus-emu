@@ -271,14 +271,16 @@ pub fn copy_whole(from: &Path, to: &Path) -> Res<()> {
 /// The files one run of the unit writes into its folder of logs. Only these are ever removed from one.
 pub const RUN_FILES: &[&str] = &[
     "ser0.txt", "ser1.txt", "ser2.txt", "ser3.txt", "ser4.txt", "io.txt", "vcm.txt", "qemu.log", "qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "ihu.pid", "speed", "speed.now", "car.send",
-    "speed.now.tmp", "dim.ppm", "dim.ppm.tmp", "dim.txt", "dim.ask", "dim.ask.tmp", "usb.img.part", "sound.file",
+    "speed.now.tmp", "screen.map", "dim.ppm", "dim.ppm.tmp", "dim.txt", "dim.ask", "dim.ask.tmp", "usb.img.part", "sound.file",
 ];
 /// A folder for logs: it is made, or it is one of ours already (it has a lock file or a debug log), or it is
 /// empty. Anything else is somebody's folder, which we do not fill and never clean.
 pub fn log_folder(out: &Path) -> Res<()> {
     if out.is_dir() {
         let ours = out.join("ihu.lock").exists() || out.join("ser0.txt").exists();
-        let empty = std::fs::read_dir(out).map(|mut d| d.next().is_none()).unwrap_or(false);
+        // what does not make it somebody's: the Finder's note of its window, and folders of logs of ours
+        // (out/bench and out/check are there before anything is in out itself), and out/essential (disk.rs)
+        let empty = std::fs::read_dir(out).map(|d| d.flatten().all(|e| e.file_name() == ".DS_Store" || e.file_name() == "essential" || e.path().join("ihu.lock").exists())).unwrap_or(false);
         if !ours && !empty {
             return err(format!("{} has files and is no folder of logs of ours (no ihu.lock, no ser0.txt): give an empty or a new folder", out.display()));
         }
@@ -359,6 +361,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         assert!(log_folder(&t).is_ok() && t.is_dir(), "a new folder is made");
         assert!(log_folder(&t).is_ok(), "an empty one is taken");
+        std::fs::create_dir(t.join("essential")).unwrap();
+        assert!(log_folder(&t).is_ok(), "the two libraries for apps are put there before the first run");
         std::fs::write(t.join("thesis.txt"), "mine").unwrap();
         assert!(log_folder(&t).unwrap_err().contains("no folder of logs of ours"));
         std::fs::write(t.join("ser0.txt"), "old").unwrap();

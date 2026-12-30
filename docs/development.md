@@ -4,9 +4,9 @@
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
-machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 3 patches
+machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 7 patches
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
-machine/pgo.sh                        # optional, 10 min, needs a unit: profile-guided rebuild, the start a seventh faster
+machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a unit: profile-guided rebuild, the start a seventh faster (a Mac: a fifth)
 ./ihu doctor
 ```
 
@@ -18,21 +18,23 @@ machine/pgo.sh                        # optional, 10 min, needs a unit: profile-
 - `console/build.sh` and `test/*/build.sh` build the small ARM programs with the kit's toolchain
   ([sensus-kit](https://github.com/AYastrebov/sensus-kit); name its folder in `IHU_KIT`).
 
-The three patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
+The seven patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
 processors), `qemu-usb-settle.patch` (a stick takes a moment after a port reset), `qemu-speed.patch` (translated
-code survives the unit's address-space switches).
+code survives the unit's address-space switches), `qemu-wfe-order.patch` (the first one made right for ARM hosts),
+`qemu-lookup.patch` (a block found before a TLB flush is checked, not searched for), `qemu-cocoa-nap.patch` and
+`qemu-mac-lock.patch` (Mac only: no App Nap; a taken lock is tried for a moment before the thread sleeps).
 
 ## After a change
 
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 54 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 79 passed |
+| `tool/` | `(cd tool && cargo test --release)` | 80 passed |
 | anything with `cfg!`, `libc::` or an outside program in `tool/` or `dim/` | `cargo check --release --target aarch64-apple-darwin --no-default-features` in both | no error (`docs/macos.md`) |
 | `dim/` | `(cd dim && cargo test --release)` | 9 passed |
 | sound | `./ihu tone` | 4 PASS |
 | network, modem stand-in | `./ihu wifi` | PASS, 3 min |
-| speed | `./ihu bench` | about 33 s to the home screen |
+| speed | `./ihu bench` | about 33 s to the home screen after `pgo.sh`; without it 40 s (Linux), about 45 s (a Mac; not measured since `qemu-lookup.patch`) |
 | anything an app touches | `./ihu try` with an app you know, e.g. [sensus-stopwatch](https://github.com/AYastrebov/sensus-stopwatch) | "first frame", no exception |
 
 `ihu check` compares the dump's hash with the import's: it also proves the dump was not written.
@@ -59,7 +61,7 @@ Tools on the way:
 | a debugger | `./ihu run 100 -- -gdb tcp::1234 -S`, then gdb: `set architecture armv7`, `target remote :1234`, `hbreak` |
 | a command in the unit | `./ihu console '...'` (running unit) or `./ihu cmd '...'` (a unit of its own) |
 | a second unit beside the first | `-o OTHER_FOLDER` |
-| QEMU's own time profile | `perf` on the QEMU process; attach is restricted on this PC, so start it under `perf record` |
+| QEMU's own time profile | `perf` on the QEMU process; attach is restricted on this PC, so start it under `perf record`. On a Mac: `sample PID 8 -file FILE` |
 
 The variables a setting stands for (`IHU_HDD`, `IHU_TAB`, `IHU_SPEED`, ...) are set by `ihu`; values in the
 environment are dropped. The debug variables above pass through.

@@ -5,6 +5,8 @@ mod mbr;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod sys;
+#[cfg(feature = "panel")]
+mod screen;
 mod dev;
 mod dim;
 mod disk;

@@ -46,7 +46,7 @@ fn path(p: &Path) -> String {
 /// the machine itself; a value inherited from the shell is not passed on: IHU_HDD from there once made the machine
 /// write a disk file that no lock and no "never written" of ours knew about. (The machine's other IHU_* variables,
 /// its extra logs, have no setting and still pass.)
-const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_DIM", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
+const MACHINE_VARS: &[&str] = &["IHU_HDD", "IHU_HDD_RO", "IHU_NOR", "IHU_TAB", "IHU_SPEED", "IHU_SUBSEND", "IHU_DIM", "IHU_SCREEN", "IHU_USB_SETTLE", "IHU_SND", "IHU_IOLOG", "IHU_TIME", "IHU_GL", "IHU_SUBLOG", "IHU_ETHLOG", "IHU_HDDLOG"];
 
 /// the machines of this process: (process number, folder of logs), for the end by a signal
 static RUNNING: std::sync::Mutex<Vec<(u32, PathBuf)>> = std::sync::Mutex::new(Vec::new());
@@ -58,7 +58,7 @@ fn tidy(out: &Path) {
         finish_wav(Path::new(file.trim()));
     }
     let _ = std::fs::remove_file(out.join("sound.file"));
-    for f in ["qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "ihu.pid", "speed", "speed.now", "speed.now.tmp", "dim.ppm.tmp", "dim.ask", "dim.ask.tmp"] {
+    for f in ["screen.map", "qemu.sock", "vcm.sock", "monitor.sock", "qmp.sock", "ihu.pid", "speed", "speed.now", "speed.now.tmp", "dim.ppm.tmp", "dim.ask", "dim.ask.tmp"] {
         let _ = std::fs::remove_file(out.join(f));
     }
 }
@@ -245,6 +245,8 @@ impl Machine {
         c.env("IHU_USB_SETTLE", std::env::var("IHU_SETTLE_MS").unwrap_or_else(|_| "500".into()));
         // the second display output, the picture for the driver display: the machine keeps it in this file
         c.env("IHU_DIM", o.join("dim.ppm"));
+        // the unit's screen, for the panel (screen.rs)
+        c.env("IHU_SCREEN", o.join("screen.map"));
         let user = "user,net=198.18.0.0/16,host=198.18.32.1,dns=198.18.32.3,dhcpstart=198.18.34.1";
         let mut modem = None;
         match set.network.as_str() {
@@ -425,7 +427,8 @@ impl Qmp {
             }
         }
     }
-    fn at(&mut self, x: f64, y: f64, button: Option<bool>) -> Res<()> {
+    /// the finger is at x y; `button`: it is put down or lifted there
+    pub fn finger(&mut self, x: f64, y: f64, button: Option<bool>) -> Res<()> {
         let (ax, ay) = ((x * 32767.0 / 767.0) as i64, (y * 32767.0 / 1023.0) as i64);
         let b = match button {
             Some(down) => format!(r#",{{"type":"btn","data":{{"button":"left","down":{down}}}}}"#),
@@ -434,6 +437,10 @@ impl Qmp {
         self.cmd(&format!(
             r#"{{"execute":"input-send-event","arguments":{{"events":[{{"type":"abs","data":{{"axis":"x","value":{ax}}}}},{{"type":"abs","data":{{"axis":"y","value":{ay}}}}}{b}]}}}}"#
         ))?;
+        Ok(())
+    }
+    fn at(&mut self, x: f64, y: f64, button: Option<bool>) -> Res<()> {
+        self.finger(x, y, button)?;
         sleep(0.05);
         Ok(())
     }

@@ -62,6 +62,9 @@ then makes the unit touch the page and repeats the call.
 **Speed.** Windows CE switches address spaces very often, which empties QEMU's caches each time.
 `qemu-speed.patch` keeps translated code across those switches (one cache per address space) and halves the flushes;
 `machine/pgo.sh` rebuilds QEMU with profile data of a real start. Together: 58 s to 33 s.
+`qemu-lookup.patch`: the unit also invalidates the whole TLB for single pages, some thousand times a second. A block
+found before such a flush is now checked by its physical address instead of searched for. The debug ports' output goes
+out by the line. Measured on a Mac only, together with one saving that is the Mac's alone: 36 s to 33 s.
 
 ## The tool (`tool/`)
 
@@ -84,7 +87,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `drive.rs`, `car.rs` | where the car is and how fast (a route, acceleration); the messages for `ihu car` |
 | `console.rs` | the console: commands to a small agent in the unit (`console/ihucon.c`) over UDP 50023 |
 | `mcp.rs`, `mcp.js` | the MCP server: QuickJS runs an agent's JavaScript against the tool's functions |
-| `panel.rs` | the panel's logic |
+| `panel.rs`, `screen.rs` | the panel's logic; the unit's screen as the machine paints it for the panel |
 | `dev.rs` | work on the machine itself: which module holds an address, where the processor spins |
 
 **The tool and the machine talk through the run folder** (`out/`, or `-o DIR`): QEMU's monitor and QMP sockets,
@@ -99,6 +102,7 @@ agree. A lock file makes one unit per folder and one writer per disk.
 | `vcm.txt` | tool | the modem stand-in: messages, names asked for and refused, the console |
 | `dim.txt`, `dim.state`, `dim/` | tool | the driver display: every message as text, the state now, pictures |
 | `dim.ppm` | machine | the 640x480 output for the driver display |
+| `screen.map` | machine | the unit's screen for the panel: a file both map into memory, painted at every frame in which a plane changed, only while the panel looks (`machine/ihu_du.h`, `tool/src/screen.rs`) |
 | `speed.now` | tool | the car's speed now, in 1/256 m/s |
 | `console.txt`, `console.ask` | tool | console exchange |
 | `usb.img`, `hdd.img` (kept or tool-made units) | tool | disks of this run |

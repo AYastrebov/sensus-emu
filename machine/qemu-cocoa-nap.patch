@@ -1,0 +1,20 @@
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -1886,6 +1886,17 @@
+ 
+ static int cocoa_main(void)
+ {
++    /*
++     * IHU: no App Nap. A window that is not in front for half a minute puts
++     * the whole program, the guest's processors included, on background
++     * priority; the unit then runs at a third of its speed. The Mac itself
++     * may still go to sleep.
++     */
++    [[[NSProcessInfo processInfo]
++        beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep |
++                                 NSActivityLatencyCritical
++                          reason:@"runs the emulated unit"] retain];
++
+     COCOA_DEBUG("Main thread: entering OSX run loop\n");
+     [NSApp run];
+     COCOA_DEBUG("Main thread: left OSX run loop, which should never happen\n");
