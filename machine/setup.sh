@@ -50,6 +50,7 @@ change "IHU:" util/qemu-thread-posix.c qemu-mac-lock.patch
 # writing and running translated code is made only when needed
 change "IHU, again:" accel/tcg/tb-maint.c qemu-lookup.patch
 mkdir -p "$D/build" && cd "$D/build"
+LEAN=""
 # built for speed: whole-program optimisation, no position-independent code, no plugins (a sixth off the start).
 # The last three flags only matter to machine/pgo.sh, which makes it faster again; they are GCC's.
 case "$(uname -s)" in
@@ -62,6 +63,10 @@ Darwin)
       if "$p" -c 'import ssl' 2> /dev/null; then PYTHON=$p; export PYTHON; break; fi
     done
   fi
+  # QEMU takes every library it finds; what nothing here uses stays out, so that the program needs the same few of
+  # Homebrew's (glib, pixman, libslirp) wherever it was built
+  for l in capstone gnutls nettle gcrypt libssh libusb usb-redir smartcard zstd lzo snappy png curses curl \
+    libnfs libiscsi dbus-display spice opengl virglrenderer jack pa pipewire; do LEAN="$LEAN --disable-$l"; done
   # two places to look for it: beside the program, for a moved folder; and this one, for configure's own test programs
   WINDOW=--enable-cocoa; SPEED="-O3 -I$D/angle/include"
   MORE="--extra-ldflags=-L$D/angle/lib -lEGL -lGLESv2 -Wl,-rpath,@executable_path/../angle/lib -Wl,-rpath,$D/angle/lib" ;;
@@ -74,5 +79,5 @@ esac
 # no bzip2: nothing here reads such disk images, and its library has another name on Debian than elsewhere, so a
 # program built there would not start on Fedora
 "$S/configure" --target-list=arm-softmmu --disable-docs --disable-werror --disable-guest-agent --disable-tools \
-  --disable-user $WINDOW --disable-sdl --disable-vnc --disable-bzip2 --enable-slirp --enable-lto ${MORE:+"$MORE"} --disable-plugins \
+  --disable-user $WINDOW --disable-sdl --disable-vnc --disable-bzip2 --enable-slirp --enable-lto ${MORE:+"$MORE"} $LEAN --disable-plugins \
   --extra-cflags="$SPEED" 2>&1 | tail -25

@@ -1,5 +1,6 @@
-# Builds the emulator for Linux x86_64: QEMU 11.1.0 with the machine, the tool and the driver display's renderer.
-# A run on a tag v* attaches the package to that tag's release; any other run keeps it as the run's artifact.
+# Builds the emulator for Linux x86_64 and for a Mac with Apple silicon: QEMU 11.1.0 with the machine, the tool and the
+# driver display's renderer. A run on a tag v* attaches the packages to that tag's release, when both are built; any
+# other run keeps them as the run's artifacts.
 # No firmware is involved: the build needs no dump, and no test here starts a unit.
 name: build
 on:
@@ -12,8 +13,6 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write   # for the release of a tag
     steps:
       - uses: actions/checkout@v7
       - name: Packages
@@ -74,25 +73,119 @@ jobs:
           path: |
             ${{ steps.package.outputs.name }}.tar.gz
             ${{ steps.package.outputs.name }}.tar.gz.sha256
+
+  macos:
+    # a Mac's minutes cost a private repository many times those of Linux: there by hand and for a tag only
+    if: github.event_name != 'pull_request' || !github.event.repository.private
+    # the oldest system there is: a program built on it also runs on the newer ones
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Packages
+        run: brew install ninja meson pkg-config glib pixman libslirp dtc mtools
+      - name: The machine from an earlier run
+        id: machine
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/qemu-system-arm
+            angle
+          key: machine-macos-15-arm64-qemu-11.1.0-${{ hashFiles('machine/**') }}
+      - name: QEMU 11.1.0 with the machine
+        if: steps.machine.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+          machine/setup.sh
+          ninja -C build qemu-system-arm
+      - name: The machine is in it, and it needs no library but those the package names
+        run: |
+          build/qemu-system-arm -M help | grep ihu-h2
+          otool -L build/qemu-system-arm | tail -n +2 | awk '{ print $1 }' > libraries.txt
+          cat libraries.txt
+          if grep -vE '^(/usr/lib/|/System/Library/|@rpath/lib(EGL|GLESv2)\.dylib$|/opt/homebrew/opt/(glib|gettext|pixman|libslirp)/)' libraries.txt; then
+            echo "not expected: switch it off in machine/setup.sh, or name it in README.md and here"; exit 1
+          fi
+      - name: The tool
+        run: |
+          cd tool
+          cargo test --release
+          cargo build --release
+      - name: The driver display's renderer
+        run: |
+          cd dim
+          cargo test --release
+          cargo build --release
+      - name: Package
+        id: package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) ver=$GITHUB_REF_NAME ;; *) ver=$(git rev-parse --short HEAD) ;; esac
+          name=sensus-emu-$ver-macos-arm64
+          mkdir -p "dist/$name"
+          # the sources as they are in git, then the three programs: built later, so the launchers take them as current
+          git archive HEAD | tar -xf - -C "dist/$name"
+          rm -r "dist/$name/.github"
+          for f in build/qemu-system-arm tool/target/release/ihu dim/target/release/ihu-dim; do
+            mkdir -p "dist/$name/$(dirname "$f")"
+            cp "$f" "dist/$name/$f"
+            # a changed program has to be signed again, or macOS ends it
+            strip -x "dist/$name/$f"
+            codesign -f -s - "dist/$name/$f"
+          done
+          # OpenGL ES through Metal, with its licences
+          cp -R angle "dist/$name/angle"
+          # the package runs without Rust: the launchers start what is built
+          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu doctor || true)
+          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu help > /dev/null)
+          "dist/$name/build/qemu-system-arm" -M help | grep ihu-h2
+          tar -C dist -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          ls -la "$name.tar.gz"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.tar.gz
+            ${{ steps.package.outputs.name }}.tar.gz.sha256
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sensus-emu-*
+          merge-multiple: true
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: ${{ steps.package.outputs.name }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          sha256sum -c sensus-emu-*.sha256
           cat > notes.md <<'N'
-          The emulator built for Linux x86_64 (on Ubuntu 24.04; needs glibc 2.39 or newer).
+          The emulator, built. Unpack it, then `./ihu import /path/to/your-emmc-dump`, `./ihu doctor`, `./ihu panel`.
+          No firmware is included: you bring the dump of your own head unit. `README.md` in the package has the rest.
 
-          Unpack it, then `./ihu import /path/to/your-emmc-dump`, `./ihu doctor`, `./ihu panel`. No firmware is
-          included: you bring the dump of your own head unit. `README.md` in the package has the rest.
+          **Linux x86_64** (built on Ubuntu 24.04; needs glibc 2.39 or newer). At run time: GTK 3, libepoxy with EGL,
+          Mesa, libslirp, PipeWire's library, fontconfig, and `mtools`.
 
-          It needs at run time: GTK 3, libepoxy with EGL, Mesa, libslirp, PipeWire's library, fontconfig, and
-          `mtools`. Rust and a C compiler are only needed to change it. This build is without the profile-guided
-          step (`machine/pgo.sh`), so the unit starts in about 40 s instead of 33.
+          **macOS arm64** (Apple silicon; built on macOS 15, needs it or a newer one). At run time, from Homebrew:
+          `brew install glib pixman libslirp mtools`. The programs are not notarised by Apple: if a browser
+          downloaded the package, `xattr -dr com.apple.quarantine sensus-emu-*` in the folder it was unpacked in, once.
+
+          Rust and a C compiler are only needed to change it. The builds are without the profile-guided step
+          (`machine/pgo.sh`), so the unit starts more slowly: in about 35 s instead of 30 on Linux, 45 s instead of 33 on a
+          Mac.
 
           Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the eight patches in
-          `machine/` (GPL-2.0-or-later).
+          `machine/` (GPL-2.0-or-later). The Mac's package also has ANGLE's libraries (`angle/lib`, with their licences).
           N
-          sed -i 's/^          //' notes.md
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
-          gh release upload "$GITHUB_REF_NAME" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
+          gh release upload "$GITHUB_REF_NAME" sensus-emu-*.tar.gz sensus-emu-*.sha256 --clobber

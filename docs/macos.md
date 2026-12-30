@@ -55,6 +55,7 @@ tool rebuilds itself.
 | The network's local sockets | hold 4 KB, and a full one is an error at once (`ENOBUFS`) where Linux waits: we wait ourselves, and make our own socket larger | `sys::send_frame`, `sys::roomy` |
 | Running translated code | macOS lets a thread either write such memory or run it, and QEMU switched before every block. Now only when it is needed | `machine/qemu-lookup.patch` (the rest of it is for Linux too) |
 | The profile-guided build | clang's: Xcode's `llvm-profdata` puts the counts of two starts together | `machine/pgo.sh` |
+| Homebrew's libraries | QEMU takes what it finds. `setup.sh` switches off what nothing here uses, so that the program needs glib, pixman and libslirp only; the workflow checks it | `machine/setup.sh` |
 | Python for QEMU's configure | needs TLS; `setup.sh` looks for another one when `python3` has none (pyenv) | `machine/setup.sh` |
 | Ending with the tool, finding a running unit | a guard shell, `ps` | `tool/src/sys.rs` |
 
@@ -88,7 +89,9 @@ on the build without `qemu-lookup.patch` and `pgo.sh`, and not since.
    reading each finished picture back from Metal (about 7 % of the processor's thread). Tried, no gain: keeping
    global pages over a change of address space (most flushes are the unit's own `TLBIALLIS`), and QEMU without
    `-fzero-call-used-regs` once `pgo.sh` has run.
-6. **A package**, as the Linux one: the workflow builds none for a Mac.
+6. **The package** (`.github/workflows/build.yml`, job `macos`): its steps were run by hand on this Mac on 2026-12-30 and
+   the result, unpacked in another folder, passed `./ihu check`. The job itself has not run at GitHub yet, so macOS 15
+   and its older clang are not tried.
 
 A new difference between the systems goes into `tool/src/sys.rs`. `IHU_GUARD=1` and `IHU_EGL=default` run the second
 way of each on Linux. `IHU_GL=off` in the environment is not passed on by `ihu`; the setting is `graphics = false`,

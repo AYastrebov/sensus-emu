@@ -37,18 +37,22 @@ that runs here can still fail in a car: [`docs/status.md`](docs/status.md) says 
 
 ## Start
 
-**From a release** (Linux x86_64, the three programs built; needs no Rust and no compiler):
+**From a release** (Linux x86_64, or a Mac with Apple silicon; the three programs built; needs no Rust and no compiler):
 
 ```sh
-tar xzf sensus-emu-*-linux-x86_64.tar.gz && cd sensus-emu-*
+tar xzf sensus-emu-*.tar.gz && cd sensus-emu-*/
 ./ihu import /path/to/emmc-dump      # once: a unit from your own eMMC dump; the dump is only read
 ./ihu doctor                         # is everything there and fitting together
 ./ihu panel                          # the window: Start, the unit's screen, the driver display, settings, tools
 ```
 
-The package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.39 or newer); one built that way
+The Linux package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.39 or newer); one built that way
 was tried on Fedora 45, nowhere else. It needs GTK 3, libepoxy, Mesa, libslirp, PipeWire's library and `mtools`.
 Its unit starts in about 40 s; a build of your own with `machine/pgo.sh` is faster.
+
+The Mac's package is built on macOS 15 and needs that or a newer one, and `brew install glib pixman libslirp mtools`.
+It is not notarised by Apple: after a download with a browser, once, `xattr -dr com.apple.quarantine .` in its folder.
+Its unit starts in about 45 s (33 after `machine/pgo.sh`).
 
 **From source on Linux**:
 
@@ -60,7 +64,7 @@ machine/setup.sh && ninja -C build qemu-system-arm   # once: the machine into QE
 ./ihu panel
 ```
 
-**On a Mac** (Apple silicon; from source, there is no package), with [Homebrew](https://brew.sh) and
+**On a Mac** (Apple silicon) from source, with [Homebrew](https://brew.sh) and
 [rustup](https://rustup.rs) installed:
 
 ```sh
