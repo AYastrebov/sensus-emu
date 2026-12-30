@@ -49,6 +49,9 @@ const METHODS: &[(&str, bool, &str, &str)] = &[
     ("pick", true, "(id, app, row, action)", "a choice at the steering wheel, as the driver display reports it: id and app of a screen of display(), the row's group, action 0 moved / 1 confirmed"),
     ("usbIn", true, "(folder)", "put a USB stick made of the folder's files into the running unit (\\UH10)"),
     ("usbOut", true, "()", "pull the stick out"),
+    ("padIn", true, "()", "put an Xbox One S pad driven by script into the running unit; an app must bring its driver"),
+    ("padPress", true, "(buttons, ms = 150)", "press pad buttons together, e.g. 'a right' or 'lx=32767': a b x y up down left right lb rb ls rs menu view, lt rt lx ly rx ry with =VALUE"),
+    ("padOut", true, "()", "pull the pad out"),
     ("put", true, "(folder)", "an app's package (the folder with ManifestFile.ini, or its project folder) onto the unit's hard disk; the unit must not run"),
     ("remove", true, "(id)", "take an app off the hard disk, by PackageID or name; the unit must not run"),
 ];
@@ -317,6 +320,18 @@ fn method(run: &mut Run, name: &str, args: &[Value]) -> Res<Value> {
             cli(&["usb", "in", &text(args, 0, "folder")?]).map(|t| json!(t.trim()))
         }
         "usbOut" => cli(&["usb", "out"]).map(|t| json!(t.trim())),
+        "padIn" => {
+            needs_unit("padIn")?;
+            cli(&["pad", "in", "script"]).map(|t| json!(t.trim()))
+        }
+        "padPress" => {
+            needs_unit("padPress")?;
+            let ms = if args.len() > 1 { number(args, 1, "buttons and ms")? } else { 150.0 };
+            let mut words: Vec<String> = text(args, 0, "buttons")?.split_whitespace().map(String::from).collect();
+            words.push((ms as u64).to_string());
+            crate::pad::press(&o, &words).map(|t| json!(t))
+        }
+        "padOut" => cli(&["pad", "out"]).map(|t| json!(t.trim())),
         "put" => cli(&["put", &text(args, 0, "folder")?]).map(|t| json!(t.trim())),
         "remove" => cli(&["remove", &text(args, 0, "id")?]).map(|t| json!(t.trim())),
         _ => err("not built"),

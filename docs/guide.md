@@ -5,7 +5,7 @@ Every command runs from the emulator's folder. `./ihu` is a launcher: it rebuild
 setting for that call.
 
 - [First time](#first-time) · [Starting and stopping](#starting-and-stopping) · [The panel](#the-panel)
-- [Touch and pictures](#touch-and-pictures) · [Apps](#apps) · [The hard disk](#the-hard-disk) · [USB sticks](#usb-sticks)
+- [Touch and pictures](#touch-and-pictures) · [Apps](#apps) · [The hard disk](#the-hard-disk) · [USB sticks](#usb-sticks) · [A game pad](#a-game-pad)
 - [The car](#the-car) · [The driver display](#the-driver-display) · [Network](#network) · [Sound](#sound)
 - [Console and logs](#console-and-logs) · [For agents](#for-agents) · [Settings](#settings) · [When it goes wrong](#when-it-goes-wrong)
 
@@ -125,6 +125,20 @@ No dump of a real disk was ever tried.
 ```
 
 A folder becomes a FAT32 stick that the unit may write (`OUT/usb.img`). An image file is only read.
+
+## A game pad
+
+```sh
+./ihu pad in                    # an Xbox One S pad; it follows the first pad of this PC, if one is plugged in (Linux)
+./ihu pad in script             # one that only does what the next commands say
+./ihu pad press a right 300     # A and right for 300 ms (150 if no time is named)
+./ihu pad hold lx=32767         # until the next word; ./ihu pad hold alone lets go
+./ihu pad out
+```
+
+The unit has no driver for a pad: its dummy driver takes it, and nothing happens until an app brings one. Buttons:
+`a b x y up down left right lb rb ls rs menu view`; triggers `lt= rt=` (0 to 1023), sticks `lx= ly= rx= ry=`
+(-32768 to 32767, up and right positive). Following a pad needs no root and leaves the pad with the PC.
 
 ## The car
 

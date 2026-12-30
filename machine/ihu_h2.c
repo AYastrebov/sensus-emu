@@ -858,6 +858,7 @@ static bool tdg_write(hwaddr a, uint64_t v)
 #include "ihu_eth.h"
 #include "ihu_apix.h"
 #include "ihu_usb.h"
+#include "ihu_pad.h"
 #include "ihu_snd.h"
 
 /*

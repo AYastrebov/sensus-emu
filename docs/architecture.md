@@ -33,7 +33,7 @@ decompiled firmware), then corrected by what the running unit logs.
 ## The machine (`machine/`)
 
 `setup.sh` links these files into `qemu-src/hw/arm`, adds one line each to QEMU's `meson.build` and `Kconfig`, and
-applies three small patches to QEMU itself. Each file's head comment says what the part is and how the unit uses it.
+applies eight small patches to QEMU itself. Each file's head comment says what the part is and how the unit uses it.
 
 | File | The part | Notes |
 |---|---|---|
@@ -46,6 +46,7 @@ applies three small patches to QEMU itself. Each file's head comment says what t
 | `ihu_sata.h` | the SATA controller and one ATA disk | the unit sets an ATA password; it is kept and checked |
 | `ihu_eth.h` | Ethernet: controller, PHY, and the switch chip the unit sets up over I2C | frames go to the tool through a socket |
 | `ihu_usb.h` | three USB hosts (QEMU's EHCI and OHCI behind the chip's bridge) | a stick on the first |
+| `ihu_pad.h` | an Xbox One S pad on the first host's OHCI, following a pad of the PC or driven by a script | what `ihu pad` puts in |
 | `ihu_snd.h` | sound out: three wave outputs through the audio DMA; the music output is taken | `notes/sound-chip.md` |
 | `ihu_apix.h` | the video link chip to the driver display: reports "locked" | the unit asks it before it connects to the display |
 
@@ -79,6 +80,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `ops.rs` | check, bench, try, cmd, wifi, tone, doctor |
 | `disk.rs` | the hard disk file: make it, put and remove packages, the two libraries |
 | `usb.rs` | a USB stick from a folder, in and out of a running unit |
+| `pad.rs` | the pad: in, out, press, hold |
 | `vcm.rs` | the unit's network: an Ethernet endpoint in user space (ARP, ping, UDP, a small TCP), and on it the **modem stand-in** (the VCM protocol on UDP 50000: position, Wi-Fi sequence, gateway announcement) |
 | `dim.rs` | the **driver display stand-in**: takes `DIMManager`'s TCP connection, reads every message, answers, keeps the state |
 | `sys.rs` | what differs between operating systems: the window and sound names for QEMU, ending a started program with the tool, finding a running one, copying big files (`docs/macos.md`) |

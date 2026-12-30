@@ -18,6 +18,7 @@ mod qemu;
 mod rom;
 mod unit;
 mod car;
+mod pad;
 mod usb;
 mod gate;
 mod vcm;
@@ -60,6 +61,10 @@ ihu: the emulated Sensus head unit
                                 is made of its files (OUT/usb.img), and the unit may write it. An image file: only
                                 read. Nothing named: the stick made last. At the start: ihu run --usb FOLDER|IMAGE
   ihu usb out                   pull it out          ihu usb save FOLDER  the stick's files, with what was written
+  ihu pad in [EVENTFILE|script] an Xbox One S pad on the unit's USB, following the pad of this PC (Linux), or driven
+                                by script. The unit itself has no driver for one: an app must bring it
+  ihu pad press A right [MS]    press buttons: a b x y up down left right lb rb ls rs menu view, lt= rt= lx= ly= rx= ry=
+  ihu pad hold [BUTTONS]        hold them until the next word (none: let go)          ihu pad out   pull it out
   ihu stop                      end the running unit, and wait until it is gone
   ihu car WHAT VALUE            what the car tells the running unit: night on|off, dim 0..15, mode 0..4 (4 is
                                 driving), tyres KPA [KPA KPA KPA], range N, doors open|shut, raw CMD BYTES...
@@ -395,6 +400,16 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
                     format!("a stick at {}", usb::image(&o).display())
                 }
                 _ => return err("usb in [FOLDER|IMAGE], usb out, usb save FOLDER, usb new [FOLDER]"),
+            });
+        }
+        "pad" => {
+            let o = out("out");
+            println!("{}", match a.rest.first().map(String::as_str) {
+                Some("in") => pad::plug(&o, a.rest.get(1).map(String::as_str))?,
+                Some("out") => pad::unplug(&o)?,
+                Some("press") => pad::press(&o, &a.rest[1..])?,
+                Some("hold") => pad::hold(&o, &a.rest[1..])?,
+                _ => return err("pad in [EVENTFILE|script], pad out, pad press BUTTON... [MS], pad hold [BUTTON...]"),
             });
         }
         "stop" => qemu::quit(&out("out"))?,

@@ -1,0 +1,15 @@
+--- a/hw/usb/hcd-ohci.c
++++ b/hw/usb/hcd-ohci.c
+@@ -1065,6 +1065,12 @@
+     } else {
+         if (ret >= 0) {
+             trace_usb_ohci_td_underrun();
++            /* IHU: the controller leaves the buffer pointer behind the last byte that came; a driver counts by it */
++            if ((td.cbp & 0xfff) + ret > 0xfff) {
++                td.cbp = (td.be & ~0xfff) + ((td.cbp + ret) & 0xfff);
++            } else {
++                td.cbp += ret;
++            }
+             OHCI_SET_BM(td.flags, TD_CC, OHCI_CC_DATAUNDERRUN);
+         } else {
+             switch (ret) {

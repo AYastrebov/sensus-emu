@@ -8,7 +8,7 @@ not affiliated with or endorsed by Volvo Cars. It is for testing your own apps o
 
 | What | From | Terms |
 |---|---|---|
-| The emulator the machine is built into | [QEMU](https://www.qemu.org) 11.1.0 | GPL-2.0-or-later; not included, cloned at set-up; six small patches in `machine/*.patch` |
+| The emulator the machine is built into | [QEMU](https://www.qemu.org) 11.1.0 | GPL-2.0-or-later; not included, cloned at set-up; eight small patches in `machine/*.patch` |
 | The Wi-Fi scan-and-connect sequence of the modem stand-in (`tool/src/vcm.rs`, module `wifi`) | a Rust port of the state machine of [sls13n/vcm-simulator](https://github.com/sls13n/vcm-simulator) | that repository states no licence; the port is credited to its author here and will be removed on request |
 | `cmd.exe`, `console.dll`, `ProcessRunner.exe`, `CopyFile.exe` for `ihu console` and `ihu cmd` | [sls13n/sensus-ihu](https://github.com/sls13n/sensus-ihu) | no licence stated; **not included**: you clone it yourself (`IHU_SENSUS_IHU`) |
 | The SDK for the small programs that run in the unit (`console/`, `test/`) | [AYastrebov/sensus-kit](https://github.com/AYastrebov/sensus-kit), from [OpenIHU](https://github.com/x119/OpenIHU) (MIT) | not included (`IHU_KIT`) |

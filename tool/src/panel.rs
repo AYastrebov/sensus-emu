@@ -1033,8 +1033,9 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                     }
                 }
                 if let (Some(s), false) = (&mut screen, waiting.load(Ordering::SeqCst)) {
-                    let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(s.w, s.h);
-                    if s.changed() && s.take(picture.make_mut_bytes()) {
+                    // the 3 MB for a picture only when there is one to take: this loop turns 200 times a second
+                    let mut picture = if s.changed() { SharedPixelBuffer::<Rgba8Pixel>::new(s.w, s.h) } else { SharedPixelBuffer::<Rgba8Pixel>::new(0, 0) };
+                    if picture.width() > 0 && s.take(picture.make_mut_bytes()) {
                         waiting.store(true, Ordering::SeqCst);
                         let (weak, taken) = (weak.clone(), waiting.clone());
                         let sent = slint::invoke_from_event_loop(move || {

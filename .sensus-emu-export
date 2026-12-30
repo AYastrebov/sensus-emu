@@ -38,6 +38,7 @@ ihu
 ihu-dim
 libs/README.md
 LICENSE
+machine/angle.sh
 machine/ihu_apix.h
 machine/ihu_du.h
 machine/ihu_eth.h
@@ -45,6 +46,7 @@ machine/ihu_gles.h
 machine/ihu_gl.h
 machine/ihu_h2.c
 machine/ihu_lvs.h
+machine/ihu_pad.h
 machine/ihu_sata.h
 machine/ihu_snd.h
 machine/ihu_subcmd.h
@@ -52,9 +54,14 @@ machine/ihu_sub.h
 machine/ihu_tab.h
 machine/ihu_usb.h
 machine/pgo.sh
+machine/qemu-cocoa-nap.patch
+machine/qemu-lookup.patch
+machine/qemu-mac-lock.patch
+machine/qemu-ohci-short.patch
 machine/qemu-sev.patch
 machine/qemu-speed.patch
 machine/qemu-usb-settle.patch
+machine/qemu-wfe-order.patch
 machine/qt5cored_str.c
 machine/setup.sh
 notes/console.md
@@ -94,9 +101,11 @@ tool/src/mbr.rs
 tool/src/mcp.js
 tool/src/mcp.rs
 tool/src/ops.rs
+tool/src/pad.rs
 tool/src/panel.rs
 tool/src/qemu.rs
 tool/src/rom.rs
+tool/src/screen.rs
 tool/src/sys.rs
 tool/src/unit.rs
 tool/src/usb.rs

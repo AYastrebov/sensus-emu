@@ -3,7 +3,7 @@
 # Again after a new clone of qemu-src (v11.1.0). Build: ninja -C build qemu-system-arm, in the folder above
 set -e
 M=$(cd "$(dirname "$0")" && pwd); D=$(dirname "$M"); S=$D/qemu-src
-for f in ihu_h2.c ihu_gl.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done
+for f in ihu_h2.c ihu_gl.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done
 grep -q ihu_h2 "$S/hw/arm/meson.build" || echo "arm_common_ss.add(when: 'CONFIG_IHU_H2', if_true: files('ihu_h2.c'))" >> "$S/hw/arm/meson.build"
 grep -q IHU_H2 "$S/hw/arm/Kconfig" || cat >> "$S/hw/arm/Kconfig" <<'K'
 
@@ -40,9 +40,11 @@ change "IHU:" hw/usb/dev-storage.c qemu-usb-settle.patch
 # a third: speed (docs/architecture.md, "Speed"): a larger cache of translated code that a TLB flush does not empty, and a TLB
 # flush for all processors that does not stop them all
 change "IHU:" accel/tcg/cputlb.c qemu-speed.patch
-# a fourth, in code that only a Mac builds: macOS does not slow the unit down when its window is not in front
+# a fourth: a full speed device's short packet was not counted, so a driver in the unit read 0 bytes (docs/development.md)
+change "IHU:" hw/usb/hcd-ohci.c qemu-ohci-short.patch
+# a fifth, in code that only a Mac builds: macOS does not slow the unit down when its window is not in front
 change "IHU:" ui/cocoa.m qemu-cocoa-nap.patch
-# a fifth, also for a Mac only: a taken lock is tried for a moment before macOS puts the thread to sleep
+# a sixth, also for a Mac only: a taken lock is tried for a moment before macOS puts the thread to sleep
 change "IHU:" util/qemu-thread-posix.c qemu-mac-lock.patch
 # and one more for speed: after a flush, the block found before is checked instead of searched for; on a Mac, the switch between
 # writing and running translated code is made only when needed

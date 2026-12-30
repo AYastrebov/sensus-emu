@@ -90,7 +90,7 @@ jobs:
           `mtools`. Rust and a C compiler are only needed to change it. This build is without the profile-guided
           step (`machine/pgo.sh`), so the unit starts in about 40 s instead of 33.
 
-          Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the three patches in
+          Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the eight patches in
           `machine/` (GPL-2.0-or-later).
           N
           sed -i 's/^          //' notes.md

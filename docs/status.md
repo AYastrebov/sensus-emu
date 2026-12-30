@@ -4,9 +4,9 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 80 in `tool/` and 9 in `dim/`.
-That was on a Mac: on Linux the changes made for the Mac (2026-12-29 and 30) were not run yet, and `./ihu tone` (4 of 4) and `./ihu wifi` passed
-there before them.
+Checks that pass on the current build: `./ihu check` 54 of 54 (with one processor and with four), `cargo test` 81 in `tool/` and 9 in `dim/`,
+`./ihu tone` 4 of 4 and `./ihu wifi`: on Linux, 2026-12-30, with the changes made for the Mac in. On a Mac the two checks and the tests passed
+before the last merge (80 tests there); `tone` and `wifi` were not run there.
 
 ## The unit itself
 
@@ -17,7 +17,7 @@ there before them.
 | Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC | `notes/gles-gaps.md`: limits and formats are the PC's (an app can pass here and fail in a car); the back buffer keeps its content after a swap, a unit's does not; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
 | Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
 | Storage | eMMC (read-only dump), a hard disk of ours with nine partitions, serial flash, RAM disk | the disk is empty: no maps, speech, Gracenote or the apps the dumped unit had; no real disk dump was tried |
-| USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running | phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
+| USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running; an Xbox One S pad (`ihu pad`), for an app that brings a driver | the pad following a real one with buttons pressed; phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
 | Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor |
 | Bluetooth, tuner, MOST, cameras | | no models |
 | Reset | every device is reset | ignition off was never sent (it ends the run) |
@@ -69,7 +69,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 
 | System | State |
 |---|---|
-| Linux (Fedora 45, x86-64) | everything on this page, before the changes made for macOS; not run with them yet |
+| Linux (Fedora 45, x86-64) | everything on this page; home screen in about 30 s after `machine/pgo.sh`, 35 s without |
 | macOS (27.3, Apple M2 Max) | `./ihu check` 54 of 54 with one and with four processors, drawn through Metal by ANGLE; home screen in 33 s after `machine/pgo.sh` (39 to 42 s with four processors); an app sideloaded and opened; the driver display; panel and MCP server start. Open: a click in QEMU's own window, sound by ear, `--net filtered` (needs `passt`, Linux only). `docs/macos.md` |
 | Windows | not looked at |
 
