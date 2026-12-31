@@ -779,6 +779,11 @@ mod tests {
         other.write_all(b"DISK").unwrap();
         assert_eq!(std::fs::read(&at).unwrap(), b"DISK");
         drop(a);
+        // another test may be starting a program just now: until that one runs, it holds a copy of `a`, lock and all
+        let free = Instant::now();
+        while !lock(&b, true) && free.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(lock(&b, true) && lock(&other, true));
         drop((b, other));
         let _ = std::fs::remove_file(&at);
@@ -834,6 +839,11 @@ mod tests {
         assert_eq!(read_now(&a, &mut buf).unwrap(), 5);
         assert_eq!(&buf[..5], b"frame");
         drop(b);
+        // a program that another test starts just now holds a copy of `b` until it runs: the end shows a moment later
+        let closed = Instant::now();
+        while read_now(&a, &mut buf).is_err() && closed.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(read_now(&a, &mut buf).unwrap(), 0, "a closed line reads as its end");
     }
 

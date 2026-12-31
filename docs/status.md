@@ -4,9 +4,9 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build, on Linux, 2026-12-31: `./ihu check` 56 of 56 (with four processors, the default, and with one), `cargo test` 92 in `tool/`
-and 11 in `dim/`, `./ihu limits` 20 of 20, `./ihu off` 8 of 8, `./ihu tone` 4 of 4, `./ihu wifi` connected; `./ihu bench`: a start in 33 s with four processors (the speed build of `machine/pgo.sh` is
-older than the last changes to the machine).
+Checks that pass on the current build, on Linux, 2026-12-31: `./ihu check` 56 of 56 (with four processors, the default, and with one), `cargo test` 96 in `tool/`
+and 11 in `dim/`, `./ihu limits` 20 of 20, `./ihu off` 8 of 8, `./ihu tone` 4 of 4, `./ihu wifi` connected; `./ihu bench`: a start in 30 s with four processors, after a fresh speed build
+(`machine/pgo.sh`). These were run with the Windows port's changes in (PR #6); the panel was not opened again.
 On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and four) and 83 tests of `tool/`; `tone` and `wifi` were not run there.
 
 ## The unit itself

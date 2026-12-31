@@ -30,7 +30,7 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 1` | 56 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 92 passed |
+| `tool/` | `(cd tool && cargo test --release)` | 96 passed (95 on Windows) |
 | anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `windows-sys`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
