@@ -44,7 +44,7 @@ If the `ihu` MCP server is connected (`notes/mcp.md`), its `read` and `execute` 
 | Is X supported? How sure is a claim? | `docs/status.md` |
 | How a part works; which file models what; the run folder's files; the network addresses | `docs/architecture.md` |
 | Build, checks, debugging a stop, adding a device, signal, modem answer, MCP method | `docs/development.md` |
-| Anything that differs between operating systems; the macOS port; the plan for Windows | `tool/src/sys.rs`, `docs/macos.md`, `docs/windows.md` |
+| Anything that differs between operating systems; the macOS and the Windows port | `tool/src/sys.rs`, `docs/macos.md`, `docs/windows.md` |
 | A link's protocol (vehicle processor, modem, driver display, touch, sound) | the note in `notes/`; the table in `docs/architecture.md` names each |
 | The driver display's drawing and rules | `dim/README.md` |
 | Licences, and what comes from whom | `CREDITS.md` |

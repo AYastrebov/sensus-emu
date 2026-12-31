@@ -16,8 +16,15 @@ pub fn image(out: &Path) -> PathBuf {
 const START: u64 = 1 << 20;
 
 fn run(tool: &str, args: &[&str], input: Option<&str>) -> Res<String> {
+    run_in(None, tool, args, input)
+}
+fn run_in(folder: Option<&Path>, tool: &str, args: &[&str], input: Option<&str>) -> Res<String> {
     use std::io::Write;
-    let mut c = Command::new(tool).args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{tool}: {e}"))?;
+    let mut c = Command::new(tool);
+    if let Some(d) = folder {
+        c.current_dir(d);
+    }
+    let mut c = c.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{tool}: {e}"))?;
     if let (Some(text), Some(mut pipe)) = (input, c.stdin.take()) {
         let _ = pipe.write_all(text.as_bytes());
     }
@@ -49,6 +56,7 @@ pub fn make(folder: Option<&Path>, file: &Path) -> Res<()> {
     let tmp = file.with_extension("img.part");
     let made = (|| {
         let f = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        crate::sys::sparse(&f);
         f.set_len((mib.max(260) << 20) + START).map_err(|e| e.to_string())?;
         drop(f);
         let t = tmp.to_string_lossy().into_owned();
@@ -174,7 +182,7 @@ pub fn plug(out: &Path, given: &Path) -> Res<String> {
 }
 
 fn insert(out: &Path, file: &Path, forget: bool) -> Res<()> {
-    for command in [format!("drive_add 0 {}", drive(file, forget)), format!("device_add {DEVICE}")] {
+    for command in [format!("drive_add 0 {}", crate::qemu::word(&drive(file, forget))), format!("device_add {DEVICE}")] {
         let answer = crate::qemu::monitor(out, &command, 10.0)?;
         // the monitor repeats the command, says OK to the first, nothing to the second, and names an error
         if answer.lines().any(|l| l.contains("rror") || l.contains("could not") || l.contains("Could not") || l.contains("not found")) {
@@ -211,9 +219,10 @@ pub fn save(out: &Path, to: &Path) -> Res<String> {
         return err("the stick is in the running unit, which may be writing it: ihu usb out first");
     }
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
-    let part = format!("{}@@{START}", file.to_string_lossy());
-    // -n: a file that is there already is replaced without a question
-    run("mcopy", &["-i", &part, "-s", "-n", "-Q", "::*", &to.to_string_lossy()], None).or_else(|e| if e.contains("not found") || e.contains("No match") { Ok(String::new()) } else { Err(e) })?;
+    let part = format!("{}@@{START}", std::path::absolute(&file).map_err(|e| e.to_string())?.to_string_lossy());
+    // -n: a file that is there already is replaced without a question. Into ".", from there: mtools takes a target like
+    // C:\... for a drive of its own
+    run_in(Some(to), "mcopy", &["-i", &part, "-s", "-n", "-Q", "::*", "."], None).or_else(|e| if e.contains("not found") || e.contains("No match") { Ok(String::new()) } else { Err(e) })?;
     Ok(format!("the stick's files are in {}:\n{}", to.display(), run("mdir", &["-i", &part, "-/", "-b", "::"], None).unwrap_or_default()))
 }
 

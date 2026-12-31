@@ -3,7 +3,14 @@
 # Again after a new clone of qemu-src (v11.1.0). Build: ninja -C build qemu-system-arm, in the folder above
 set -e
 M=$(cd "$(dirname "$0")" && pwd); D=$(dirname "$M"); S=$D/qemu-src
-for f in ihu_h2.c ihu_gl.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_bt.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done
+case "$(uname -s)" in
+MINGW*|MSYS*|UCRT*)
+  # links need a right on Windows that few have (MSYS2 copies instead, and an edit in machine/ would not be seen): one
+  # line that takes the file in from here; its own headers are then found beside it
+  rm -f "$S/hw/arm/ihu_h2.c"; echo '#include "../../../machine/ihu_h2.c"' > "$S/hw/arm/ihu_h2.c" ;;
+*)
+for f in ihu_h2.c ihu_gl.h ihu_map.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_bt.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done ;;
+esac
 grep -q ihu_h2 "$S/hw/arm/meson.build" || echo "arm_common_ss.add(when: 'CONFIG_IHU_H2', if_true: files('ihu_h2.c'))" >> "$S/hw/arm/meson.build"
 grep -q IHU_H2 "$S/hw/arm/Kconfig" || cat >> "$S/hw/arm/Kconfig" <<'K'
 
@@ -49,6 +56,8 @@ change "IHU:" util/qemu-thread-posix.c qemu-mac-lock.patch
 # and one more for speed: after a flush, the block found before is checked instead of searched for; on a Mac, the switch between
 # writing and running translated code is made only when needed
 change "IHU, again:" accel/tcg/tb-maint.c qemu-lookup.patch
+# for Windows only: configure makes links to QEMU's data files, a right few have there; a copy does as well
+change "IHU:" scripts/symlink-install-tree.py qemu-win-links.patch
 mkdir -p "$D/build" && cd "$D/build"
 LEAN=""
 # built for speed: whole-program optimisation, no position-independent code, no plugins (a sixth off the start).
@@ -70,6 +79,15 @@ Darwin)
   # two places to look for it: beside the program, for a moved folder; and this one, for configure's own test programs
   WINDOW=--enable-cocoa; SPEED="-O3 -I$D/angle/include"
   MORE="--extra-ldflags=-L$D/angle/lib -lEGL -lGLESv2 -Wl,-rpath,@executable_path/../angle/lib -Wl,-rpath,$D/angle/lib" ;;
+MINGW*|MSYS*|UCRT*)
+  # MSYS2's UCRT64 shell (docs/windows.md): GTK for the window, DirectSound; OpenGL ES comes from ANGLE, as on a Mac, here
+  # over Direct3D 11. The programs here are Windows' own and want its form of a path.
+  "$M/angle.sh"
+  for l in capstone gnutls nettle gcrypt libssh libusb usb-redir smartcard zstd lzo snappy png curses curl \
+    libnfs libiscsi dbus-display spice opengl virglrenderer jack pa pipewire whpx; do LEAN="$LEAN --disable-$l"; done
+  A=$(cygpath -m "$D/angle"); cp -p "$D"/angle/lib/*.dll "$D/build/"
+  WINDOW=--enable-gtk; SPEED="-O3 -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch -I$A/include"
+  MORE="--extra-ldflags=-L$A/lib -l:libEGL.dll -l:libGLESv2.dll" ;;
 *)
   WINDOW=--enable-gtk; SPEED="-O3 -fno-semantic-interposition -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"; MORE="--disable-pie"
   # a compiler that makes position-independent programs by itself (Debian's, Ubuntu's) cannot link QEMU without

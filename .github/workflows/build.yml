@@ -184,7 +184,7 @@ jobs:
           (`machine/pgo.sh`), so the unit starts more slowly: in about 35 s instead of 30 on Linux, 45 s instead of 33 on a
           Mac.
 
-          Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the eight patches in
+          Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the nine patches in
           `machine/` (GPL-2.0-or-later). The Mac's package also has ANGLE's libraries (`angle/lib`, with their licences).
           N
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag

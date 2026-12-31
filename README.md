@@ -94,7 +94,10 @@ machine/pgo.sh                       # optional, 5 min: the start takes 33 s ins
 
 What to do when a step fails, and what does not work on a Mac: [`docs/macos.md`](docs/macos.md).
 
-Then, on both:
+**On Windows 11**, from a package or from source with MSYS2 and Rust: [`docs/windows.md`](docs/windows.md). There the commands are `.\ihu` and
+`.\ihu-dim`, from PowerShell or cmd.
+
+Then, on all:
 
 ```sh
 ./ihu try path/to/your-app --window  # sideload an app and open it, in one step
@@ -124,7 +127,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 | How it is built: the machine, the stand-ins, the data that flows between them | [`docs/architecture.md`](docs/architecture.md) |
 | Changing it: build, checks, debugging, adding a device or a car signal | [`docs/development.md`](docs/development.md) |
 | macOS: how to build it there, what was run, what is open | [`docs/macos.md`](docs/macos.md) |
-| Windows: not ported; the plan, and what in the code is tied to Unix | [`docs/windows.md`](docs/windows.md) |
+| Windows: how to build it there, what was run, what is open | [`docs/windows.md`](docs/windows.md) |
 | Coding agents | [`AGENTS.md`](AGENTS.md); the MCP server: [`notes/mcp.md`](notes/mcp.md) |
 | The driver display re-created | [`dim/README.md`](dim/README.md) |
 | The protocols, as read from the unit's code | [`notes/`](notes/) (list in `docs/architecture.md`) |

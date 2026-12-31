@@ -18,7 +18,6 @@
  */
 #include "ui/console.h"
 #include "ui/surface.h"
-#include <sys/mman.h>
 
 #define DU_BASE     0xfeb00000u
 #define DU_DSSR     0x08
@@ -285,8 +284,10 @@ static void du_dim_file(void)
     fprintf(f, "P6\n%d %d\n255\n", DU_DIM_W, DU_DIM_H);
     fwrite(rgb, 3, DU_DIM_W * DU_DIM_H, f);
     fclose(f);
-    if (rename(tmp, du.dim_file) != 0) {
+    if (g_rename(tmp, du.dim_file) != 0) {
         unlink(tmp);
+        /* Windows: a reader has it open; the next look tries again */
+        g_clear_pointer(&du.dim_old, g_free);
     }
 }
 
@@ -360,16 +361,17 @@ static void du_screen_map(void)
 static void du_map_init(const char *file)
 {
     size_t n = (DU_MAP_PIX + DU_W * DU_H) * 4;
-    int fd = file && *file ? open(file, O_RDWR | O_CREAT | O_TRUNC, 0600) : -1;
-    void *m = MAP_FAILED;
+    int fd = file && *file ? open(file, O_RDWR | O_CREAT | O_TRUNC |
+                                  O_BINARY, 0600) : -1;
+    void *m = NULL;
 
     if (fd >= 0 && ftruncate(fd, n) == 0) {
-        m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        m = ihu_map(fd, n, false);
     }
     if (fd >= 0) {
         close(fd);
     }
-    if (m == MAP_FAILED) {
+    if (!m) {
         if (file && *file) {
             warn_report("ihu: no screen for the panel in %s", file);
         }

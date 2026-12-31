@@ -243,14 +243,14 @@ pub fn import(o: &Import) -> Res<Unit> {
         // not made by an import, so not ours to remove unasked
         return err(format!("{} is there and is no unit: another --name, or --replace to put the unit in its place", d.display()));
     }
-    let source = o.source.canonicalize().map_err(|e| format!("{}: {e}", o.source.display()))?;
+    let source = crate::sys::plain(o.source.canonicalize().map_err(|e| format!("{}: {e}", o.source.display()))?);
     std::fs::create_dir_all(dir()).map_err(|e| format!("{}: {e}", dir().display()))?;
     // one import of a name at a time. The lock is beside the folder it guards, and taken before that folder is
     // cleaned: a second import must not remove the first one's work under it.
     let _lock = conf::Lock::alone(&dir().join(format!(".{name}.lock")), "this import")?;
     // --replace removes the old unit's folder. If the dump is that unit's own copy, it is moved across at the
     // end; anything else in there would be lost with the folder, and is refused.
-    let old = d.canonicalize().ok();
+    let old = d.canonicalize().ok().map(crate::sys::plain);
     let kept = old.as_ref().is_some_and(|x| source == x.join("emmc.img")) && source.is_file();
     if old.as_ref().is_some_and(|x| source.starts_with(x)) && !kept {
         return err(format!("{} lies in the folder of the unit \"{name}\", which is replaced as a whole: move the dump out of it first", source.display()));

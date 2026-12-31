@@ -23,7 +23,7 @@ pub fn root() -> PathBuf {
 pub fn root_of(exe: &Path) -> Option<PathBuf> {
     let exe = exe.canonicalize().ok()?;
     let r = exe.ancestors().nth(4)?;
-    (exe.ancestors().nth(3)?.file_name()? == "tool" && r.join("machine").is_dir()).then(|| r.to_path_buf())
+    (exe.ancestors().nth(3)?.file_name()? == "tool" && r.join("machine").is_dir()).then(|| crate::sys::plain(r.to_path_buf()))
 }
 /// a path of the settings file, which is not written against any working folder: against the root
 pub fn from_root(p: &str) -> PathBuf {
@@ -45,9 +45,9 @@ pub fn sensus_ihu() -> PathBuf {
 pub fn carrier() -> PathBuf {
     root().join("console/carrier")
 }
-/// folders that are never written, whatever a command names: `IHU_READONLY`, separated by colons (where dumps lie)
+/// folders that are never written, whatever a command names: `IHU_READONLY`, separated as in PATH (colons; on Windows semicolons; where dumps lie)
 pub fn readonly() -> Vec<PathBuf> {
-    std::env::var("IHU_READONLY").map(|v| v.split(':').filter(|p| !p.is_empty()).map(PathBuf::from).collect()).unwrap_or_default()
+    std::env::var_os("IHU_READONLY").map(|v| std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).collect()).unwrap_or_default()
 }
 /// a unit's own IVIExtension.dll, from which `ihu essential` reads the names its stand-ins must have: `IHU_IVIEXTENSION`
 pub fn iviextension() -> Option<PathBuf> {
@@ -63,7 +63,7 @@ pub fn libs() -> Option<PathBuf> {
 pub fn qemu() -> PathBuf {
     match std::env::var_os("IHU_QEMU") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => root().join("build/qemu-system-arm"),
+        _ => root().join(format!("build/qemu-system-arm{}", std::env::consts::EXE_SUFFIX)),
     }
 }
 pub fn default_hdd() -> PathBuf {
@@ -361,7 +361,7 @@ mod tests {
         std::fs::write(bin.join("ihu"), "").unwrap();
         assert_eq!(root_of(&bin.join("ihu")), None, "no machine/ there: not a root");
         std::fs::create_dir_all(t.join("machine")).unwrap();
-        assert_eq!(root_of(&bin.join("ihu")), Some(t.canonicalize().unwrap()));
+        assert_eq!(root_of(&bin.join("ihu")), Some(crate::sys::plain(t.canonicalize().unwrap())));
         // a program somewhere else (cargo's own target folder) belongs to no root
         std::fs::create_dir_all(t.join("a/b/c/d")).unwrap();
         std::fs::write(t.join("a/b/c/d/ihu"), "").unwrap();

@@ -75,7 +75,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 |---|---|
 | Linux (Fedora 45, x86-64) | everything on this page; home screen in about 30 s after `machine/pgo.sh`, 35 s without |
 | macOS (27.3, Apple M2 Max) | `./ihu check` 54 of 54 with one and with four processors, drawn through Metal by ANGLE; home screen in 33 s after `machine/pgo.sh` (39 to 42 s with four processors), 36 s since the Bluetooth chip is there (four: not timed again); an app sideloaded and opened, and its internet test passed in `filtered`; the driver display; panel and MCP server start. Open: a click in QEMU's own window, sound by ear. `docs/macos.md` |
-| Windows | not looked at |
+| Windows (11 Pro, Core i5-14600K, Radeon RX 9060 XT) | `ihu check` 56 of 56 with one and with four processors, drawn through Direct3D 11 by ANGLE; home screen in about 42 s after `machine/pgo.sh`, 45 s without; Wi-Fi, a USB stick, a unit that remembers and its shutdown, the panel with its live screen. Open: sound, sideloading an app, traffic in `filtered`. `docs/windows.md` |
 
 ## Distribution
 

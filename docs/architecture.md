@@ -33,7 +33,7 @@ decompiled firmware), then corrected by what the running unit logs.
 ## The machine (`machine/`)
 
 `setup.sh` links these files into `qemu-src/hw/arm`, adds one line each to QEMU's `meson.build` and `Kconfig`, and
-applies eight small patches to QEMU itself. Each file's head comment says what the part is and how the unit uses it.
+applies nine small patches to QEMU itself. Each file's head comment says what the part is and how the unit uses it.
 
 | File | The part | Notes |
 |---|---|---|
@@ -84,7 +84,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `pad.rs` | the pad: in, out, press, hold |
 | `vcm.rs` | the unit's network: an Ethernet endpoint in user space (ARP, ping, UDP, a small TCP), and on it the **modem stand-in** (the VCM protocol on UDP 50000: position, Wi-Fi sequence, gateway announcement) |
 | `dim.rs` | the **driver display stand-in**: takes `DIMManager`'s TCP connection, reads every message, answers, keeps the state |
-| `sys.rs` | everything that differs between operating systems, and the only file that calls `libc` or names a system: the local lines to QEMU (sockets with a file's name; on Windows ports of 127.0.0.1), other programs by their number, signals, file locks, the shared screen file, the window and sound names for QEMU, file choosers (`docs/macos.md`, `docs/windows.md`) |
+| `sys.rs` | everything that differs between operating systems, and the only file that calls `libc` or `windows-sys` or names a system: the local lines to QEMU (sockets with a file's name; on Windows ports of 127.0.0.1), other programs by their number, signals, file locks, the shared screen file, the window and sound names for QEMU, file choosers (`docs/macos.md`, `docs/windows.md`) |
 | `mbr.rs` | the partition table of a disk file, read and written by our own code |
 | `gate.rs` | `filtered`: name lookups against the allow list, and TCP out (`passt`, or a second QEMU without a machine) only to addresses such an answer named |
 | `drive.rs`, `car.rs` | where the car is and how fast (a route, acceleration); the messages for `ihu car` |

@@ -135,7 +135,7 @@ pub fn read(out: &Path, unit: &Unit) -> Res<Vec<u8>> {
     let memory = out.join("memory.tmp");
     let _ = std::fs::remove_file(&memory);
     // the machine's memory: 2 GiB from 0x40000000
-    crate::qemu::monitor(out, &format!("pmemsave 0x40000000 0x80000000 \"{}\"", memory.display()), 120.0)?;
+    crate::qemu::monitor(out, &format!("pmemsave 0x40000000 0x80000000 {}", crate::qemu::word(&memory.to_string_lossy())), 120.0)?;
     let whole = std::fs::metadata(&memory).map(|m| m.len()).unwrap_or(0) == 0x8000_0000;
     let block = if whole { find(&memory, &printed(&log)) } else { err("the machine did not hand out its whole memory: try again") };
     let _ = std::fs::remove_file(&memory);

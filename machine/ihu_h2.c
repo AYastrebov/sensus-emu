@@ -34,6 +34,8 @@
 #include "system/physmem.h"
 #include "target/arm/cpu.h"
 #include <zlib.h> /* crc32 */
+#include <glib/gstdio.h>
+#include "ihu_map.h"
 
 #define RAM_BASE    0x40000000u
 #define ROM_PHYS    0x40b00000u     /* OEMAddressTable: VA 0x80000000 */
@@ -747,7 +749,7 @@ static void nor_init(void)
 
     nor.log = getenv("IHU_NORLOG") != NULL;
     if (f && *f) {
-        int fd = open(f, O_RDWR);
+        int fd = open(f, O_RDWR | O_BINARY);
         off_t len = fd < 0 ? (errno == ENOENT ? 0 : -1)
                            : lseek(fd, 0, SEEK_END);
 
@@ -767,22 +769,23 @@ static void nor_init(void)
                 close(fd);
             }
             memset(ff, 0xff, 0x10000);
-            fd = open(tmp, O_RDWR | O_CREAT | O_TRUNC, 0600);
+            fd = open(tmp, O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0600);
             for (i = 0; fd >= 0 && i < NOR_SIZE / 0x10000; i++) {
                 if (write(fd, ff, 0x10000) != 0x10000) {
                     close(fd);
                     fd = -1;
                 }
             }
-            if (fd < 0 || fsync(fd) < 0 || rename(tmp, f) < 0) {
+            /* closed for the new name: Windows gives an open file none */
+            if (fd < 0 || fsync(fd) < 0 || close(fd) < 0 ||
+                g_rename(tmp, f) < 0 || (fd = open(f, O_RDWR | O_BINARY)) < 0) {
                 error_report("IHU_NOR: cannot make %s", f);
                 unlink(tmp);
                 exit(1);
             }
         }
-        nor.mem = mmap(NULL, NOR_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED,
-                       fd, 0);
-        if (nor.mem == MAP_FAILED) {
+        nor.mem = ihu_map(fd, NOR_SIZE, false);
+        if (!nor.mem) {
             error_report("IHU_NOR: cannot map %s", f);
             exit(1);
         }
@@ -1192,6 +1195,35 @@ static void ihu_machine_reset(void *opaque)
            (park[ARRAY_SIZE(park) - 1] - ICRAM_BASE), 0, 4);
 }
 
+#ifdef _WIN32
+/*
+ * Windows has no SIGTERM. `ihu` asks this program to end by an event with its
+ * process number in the name (tool/src/sys.rs, ask_to_end).
+ */
+static DWORD WINAPI ihu_end_wait(void *event)
+{
+    if (WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0) {
+        qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_SIGNAL);
+    }
+    return 0;
+}
+
+static void ihu_end_init(void)
+{
+    g_autofree char *name = g_strdup_printf("Local\\ihu-end-%lu",
+                                            GetCurrentProcessId());
+    HANDLE event = CreateEventA(NULL, TRUE, FALSE, name);
+    HANDLE t = event ? CreateThread(NULL, 0, ihu_end_wait, event, 0, NULL)
+                     : NULL;
+
+    if (t) {
+        CloseHandle(t);
+    } else {
+        warn_report("ihu: this program can only be ended the hard way");
+    }
+}
+#endif
+
 static void ihu_h2_init(MachineState *machine)
 {
     MemoryRegion *sysmem = get_system_memory();
@@ -1201,6 +1233,9 @@ static void ihu_h2_init(MachineState *machine)
     const char *e = getenv("IHU_IOLOG");
     int n;
 
+#ifdef _WIN32
+    ihu_end_init();
+#endif
     ihu.iolog = e ? atoi(e) : 2;
     ihu.regs = g_hash_table_new(NULL, NULL);
     ihu.seen = g_hash_table_new(NULL, NULL);
