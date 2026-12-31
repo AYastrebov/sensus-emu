@@ -18,6 +18,7 @@ cargo build --release --quiet --manifest-path "%IHU_ROOT%\dim\Cargo.toml" 1>&2 |
 rem ihu.env (not in git): NAME=value lines, where things outside this folder are, e.g. IHU_KIT, IHU_MSYS2
 if exist "%IHU_ROOT%\ihu.env" for /f "usebackq eol=# tokens=1* delims==" %%a in ("%IHU_ROOT%\ihu.env") do set "%%a=%%b"
 rem unzip, for a .zip of update files
+if not defined IHU_MSYS2 if exist "%IHU_ROOT%\runtime" set "IHU_MSYS2=%IHU_ROOT%\runtime"
 if not defined IHU_MSYS2 set "IHU_MSYS2=C:\msys64"
 set "PATH=%PATH%;%IHU_MSYS2%\usr\bin"
 "%IHU_EXE%" %*

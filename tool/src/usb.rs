@@ -182,7 +182,7 @@ pub fn plug(out: &Path, given: &Path) -> Res<String> {
 }
 
 fn insert(out: &Path, file: &Path, forget: bool) -> Res<()> {
-    for command in [format!("drive_add 0 {}", drive(file, forget)), format!("device_add {DEVICE}")] {
+    for command in [format!("drive_add 0 {}", crate::qemu::word(&drive(file, forget))), format!("device_add {DEVICE}")] {
         let answer = crate::qemu::monitor(out, &command, 10.0)?;
         // the monitor repeats the command, says OK to the first, nothing to the second, and names an error
         if answer.lines().any(|l| l.contains("rror") || l.contains("could not") || l.contains("Could not") || l.contains("not found")) {

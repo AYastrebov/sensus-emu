@@ -721,11 +721,17 @@ pub fn monitor(out: &Path, command: &str, wait: f64) -> Res<String> {
     Ok(to_prompt(&mut s, wait.max(5.0)).0)
 }
 
+/// One word of a monitor command, whatever is in it: a path with a space ends at the space without quotes, and
+/// inside them a backslash (Windows) is the monitor's sign for a special character.
+pub fn word(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// a picture of the unit's screen, as a PPM file
 pub fn shot(out: &Path, file: &Path) -> Res<()> {
     let file = if file.is_absolute() { file.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(file) };
     let _ = std::fs::remove_file(&file);
-    monitor(out, &format!("screendump {}", file.display()), 20.0)?;
+    monitor(out, &format!("screendump {}", word(&file.to_string_lossy())), 20.0)?;
     if file.exists() {
         Ok(())
     } else {
@@ -757,6 +763,13 @@ mod wav_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_one_word_of_the_monitor() {
+        assert_eq!(word("/a b/out/screen.ppm"), r#""/a b/out/screen.ppm""#);
+        assert_eq!(word(r"C:\a b\s.ppm"), r#""C:\\a b\\s.ppm""#);
+        assert_eq!(word(r#"/a"b"#), r#""/a\"b""#);
+    }
 
     #[test]
     fn a_start_is_stalled_when_its_log_stays_as_it_is() {

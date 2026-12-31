@@ -4,7 +4,24 @@ It runs on Windows itself, drawn by the PC's GPU through Direct3D 11. Run on 202
 26300), Intel Core i5-14600K, 32 GB, AMD Radeon RX 9060 XT; MSYS2's GCC 16.2, Rust 1.99.1 (MSVC). WSL 2 was not tried and is
 not needed.
 
-## Set up
+## From a package
+
+`sensus-emu-...-windows-x86_64.zip` holds the three programs and the libraries they need: no MSYS2, no Rust. It has no
+firmware: you bring the dump of your own head unit. Unpack it to a folder you may write to, with 10 GB free, and in PowerShell there:
+
+```powershell
+.\ihu import C:\path\to\emmc-dump
+.\ihu mkhdd
+.\ihu doctor
+.\ihu panel
+```
+
+Sideloaded apps need two libraries that are not in it: [`libs/README.md`](../libs/README.md). Put them there before `mkhdd`. The programs are not
+signed: Windows may ask once before it runs them. The pictures of `ihu mcp` are attached only if ImageMagick is on the path.
+
+Such a package is made by `machine/package-win.sh`, from a checkout that is set up as below; it goes to `dist/`.
+
+## Set up from source
 
 Needs about 12 GB free: the dump (7 GB), MSYS2 with its packages (2 GB), QEMU's source and build.
 
@@ -85,7 +102,7 @@ Needs about 12 GB free: the dump (7 GB), MSYS2 with its packages (2 GB), QEMU's 
 1. **Not tried**: sound (it is DirectSound; a start with a `.wav` file made none, the unit had played nothing), a click in QEMU's
    own window, traffic through `--net filtered` (a start with it was complete), `ihu try` with an app, `cmd`, `console`, `limits`
    and `tone` (they need sensus-kit or sensus-ihu), `ihu-dim window`, a choice made in a file chooser, Ctrl-C at a console.
-2. **No package and no job** in `.github/workflows/build.yml`. A package would have to carry the libraries that QEMU takes from
-   MSYS2.
+2. **No job** in `.github/workflows/build.yml`: a package is made by hand, with `machine/package-win.sh`. It was run on the PC it
+   was made on, with MSYS2 off the path, and on no other.
 3. **A real game pad** (`/dev/input`) is Linux's; a scripted one was not tried.
 4. After these changes Linux and macOS were **not** built or run again: `./ihu check` there comes first.

@@ -17,11 +17,13 @@ use windows_sys::Win32::System::{Console as wcon, JobObjects as wjob, Memory as 
 use windows_sys::Win32::{Networking::WinSock as wsock, Storage::FileSystem as wfs};
 
 /// Once at the program's start. Windows: what we start (QEMU with its libraries, mtools, unzip) lies in MSYS2's folders,
-/// which are on no path outside its own shell: they are put on ours. `IHU_MSYS2` names another place than C:\msys64.
+/// which are on no path outside its own shell: they are put on ours. `IHU_MSYS2` names another place than runtime/ here (a package) or C:\msys64.
 pub fn prepare(root: &Path) {
     #[cfg(windows)]
     {
-        let msys = std::env::var_os("IHU_MSYS2").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\msys64".into());
+        let msys = std::env::var_os("IHU_MSYS2").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+        // a package brings what it needs of MSYS2 along (machine/package-win.sh)
+        let msys = msys.or_else(|| Some(root.join("runtime")).filter(|p| p.is_dir())).unwrap_or_else(|| r"C:\msys64".into());
         let old = std::env::var_os("PATH").unwrap_or_default();
         // its programs first: a library of the same name from elsewhere must not get into QEMU. Its Unix tools last:
         // some have the names of Windows' own

@@ -94,7 +94,7 @@ machine/pgo.sh                       # optional, 5 min: the start takes 33 s ins
 
 What to do when a step fails, and what does not work on a Mac: [`docs/macos.md`](docs/macos.md).
 
-**On Windows 11** from source, with MSYS2 and Rust: [`docs/windows.md`](docs/windows.md). There the commands are `.\ihu` and
+**On Windows 11**, from a package or from source with MSYS2 and Rust: [`docs/windows.md`](docs/windows.md). There the commands are `.\ihu` and
 `.\ihu-dim`, from PowerShell or cmd.
 
 Then, on all:

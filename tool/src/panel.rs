@@ -1357,7 +1357,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
             shot = Instant::now();
             let file = out.join("panel.ppm");
             let _ = std::fs::remove_file(&file);
-            if qemu::monitor(&out, &format!("screendump {}", file.display()), 0.3).is_err() {
+            if qemu::monitor(&out, &format!("screendump {}", qemu::word(&file.to_string_lossy())), 0.3).is_err() {
                 continue;
             }
             let Some(picture) = std::fs::read(&file).ok().and_then(|d| ppm(&d)) else { continue };
