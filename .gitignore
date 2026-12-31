@@ -18,3 +18,5 @@
 /dim/target/
 /console/build/
 /test/*/build/
+# logs of starts that went wrong, set aside by the tool (a unit's output: private)
+stalls/

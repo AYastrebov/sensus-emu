@@ -34,6 +34,7 @@ docs/img/panel-hud.png
 docs/img/panel.png
 docs/macos.md
 docs/status.md
+docs/windows.md
 .github/workflows/build.yml
 .gitignore
 ihu

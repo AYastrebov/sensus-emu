@@ -7,7 +7,6 @@ license = "GPL-2.0-or-later"
 publish = false
 
 [dependencies]
-libc = "0.2"
 slint = { version = "=1.19.1", optional = true }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -32,3 +31,7 @@ default = ["panel", "mcp"]
 panel = ["dep:slint", "dep:slint-build"]
 # the MCP server (`ihu mcp`): QuickJS, which is C and so needs the target's C compiler
 mcp = ["dep:rquickjs", "dep:serde_json"]
+
+# only src/sys.rs calls it
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

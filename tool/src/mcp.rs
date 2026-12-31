@@ -61,7 +61,7 @@ fn out() -> PathBuf {
 }
 
 fn alive(out: &Path) -> bool {
-    std::fs::read_to_string(out.join("ihu.pid")).ok().and_then(|t| t.trim().parse::<i32>().ok()).is_some_and(|p| p > 0 && unsafe { libc::kill(p, 0) } == 0)
+    std::fs::read_to_string(out.join("ihu.pid")).ok().and_then(|t| t.trim().parse::<u32>().ok()).is_some_and(crate::sys::lives)
 }
 
 fn log_text(out: &Path) -> String {

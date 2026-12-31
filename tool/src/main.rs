@@ -285,7 +285,7 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
                 eprintln!("ihu: network = \"{}\": this unit can reach the internet, and its programs will, as the car it was dumped from", r.set.network);
             }
             let mut m = qemu::Machine::start(&r)?;
-            let well = m.wait();
+            let well = m.wait_watching("NotifyFullFeatureEvent Send:ipi_aplid=11");
             let h = qemu::health(&r.out);
             println!("{h}\nlogs: {}", r.out.display());
             if !well {

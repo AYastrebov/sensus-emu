@@ -2,7 +2,7 @@
 use crate::conf::{self, err, Lock, Res, Settings};
 use crate::{disk, vcm};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
+use crate::sys::Stream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -90,14 +90,14 @@ pub fn watch_signals() {
         if conf::asked_to_end() {
             let all = RUNNING.lock().map(|r| r.clone()).unwrap_or_default();
             for (pid, _) in &all {
-                unsafe { libc::kill(*pid as i32, libc::SIGTERM) };
+                crate::sys::ask_to_end(*pid);
             }
             for (pid, out) in &all {
                 let t = Instant::now();
                 // gone when it can be collected, or when the main thread has collected it already
-                while unsafe { libc::waitpid(*pid as i32, std::ptr::null_mut(), libc::WNOHANG) } == 0 {
+                while !crate::sys::collected(*pid) {
                     if t.elapsed() > Duration::from_secs(5) {
-                        unsafe { libc::kill(*pid as i32, libc::SIGKILL) };
+                        crate::sys::end_now(*pid);
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(50));
@@ -278,7 +278,7 @@ impl Machine {
                 let (ours, theirs) = (o.join("vcm.sock"), o.join("qemu.sock"));
                 let allow = (set.network == "filtered").then(|| crate::gate::names(&set.allow));
                 modem = Some(vcm::start(&ours, &theirs, &o.join("vcm.txt"), car.drive.clone(), allow)?);
-                let dev = format!("dgram,id=n0,local.type=unix,local.path={},remote.type=unix,remote.path={}", path(&theirs), path(&ours));
+                let dev = format!("dgram,id=n0,{},{}", crate::sys::netdev_at("local", &theirs)?, crate::sys::netdev_at("remote", &ours)?);
                 c.args(["-netdev", &dev, "-net", "nic,netdev=n0"]);
             }
             "closed" => drop(c.args(["-nic", &format!("{user},restrict=on")])),
@@ -291,11 +291,11 @@ impl Machine {
         let (mon, qmp) = (o.join("monitor.sock"), o.join("qmp.sock"));
         let _ = std::fs::remove_file(&mon);
         let _ = std::fs::remove_file(&qmp);
-        c.args(["-monitor", &format!("unix:{},server,nowait", path(&mon)), "-qmp", &format!("unix:{},server,nowait", path(&qmp))]);
+        c.args(["-monitor", &crate::sys::chardev(&mon)?, "-qmp", &crate::sys::chardev(&qmp)?]);
         // a second such line, the panel's for a finger that stays down (Qmp::open_finger)
         let finger = o.join("finger.sock");
         let _ = std::fs::remove_file(&finger);
-        c.args(["-qmp", &format!("unix:{},server,nowait", path(&finger))]);
+        c.args(["-qmp", &crate::sys::chardev(&finger)?]);
         let mut d = "guest_errors,unimp".to_string();
         if let Ok(more) = std::env::var("QLOG") {
             d = format!("{d},{more}");
@@ -327,7 +327,7 @@ impl Machine {
         let mut m = Machine { child, vcm: modem, car: Some(car), out: o.clone(), deadline: Instant::now() + Duration::from_secs(run.seconds), _locks: locks };
         // it is up when its socket is there; if it ends before that, say why
         let t = Instant::now();
-        while !qmp.exists() {
+        while !crate::sys::up(&qmp) {
             if !m.running() {
                 let io = std::fs::read_to_string(o.join("io.txt")).unwrap_or_default();
                 let why: Vec<&str> = io.lines().rev().take(3).collect();
@@ -349,7 +349,7 @@ impl Machine {
     /// ask the machine to end (as `timeout` did: QEMU then writes its counts to io.txt), and wait for it
     pub fn stop(&mut self) {
         if self.running() {
-            unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
+            crate::sys::ask_to_end(self.child.id());
             let t = Instant::now();
             while self.running() && t.elapsed() < Duration::from_secs(5) {
                 sleep(0.05);
@@ -385,11 +385,71 @@ impl Machine {
         Instant::now() >= self.deadline
     }
 
+    /// Wait for the unit's start to be done (`mark` in the debug port's log), at most `seconds`. A start whose
+    /// log stays as it is for `QUIET` seconds has stopped: a healthy one writes all the time (longest pause
+    /// measured: 1 s), and the rare one that stops early in the unit's own debugger writes nothing more.
+    pub fn wait_ready(&mut self, mark: &str, seconds: f64) -> Began {
+        let (log, t) = (self.out.join("ser0.txt"), Instant::now());
+        let mut quiet = Quiet::new(t);
+        loop {
+            let size = std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+            if std::fs::read(&log).map(|d| conf::has(&d, mark)).unwrap_or(false) {
+                return Began::Ready;
+            }
+            if !self.running() {
+                return Began::Ended;
+            }
+            if quiet.stalled(size, Instant::now()) {
+                return Began::Stalled;
+            }
+            if t.elapsed().as_secs_f64() > seconds {
+                return Began::Late;
+            }
+            sleep(0.5);
+        }
+    }
+
+    /// A unit that has done its start, at the second try if the first one stopped on the way: that one's logs
+    /// are set aside (`set_aside`) and it is said. False with the machine: the second did not get there either;
+    /// its logs are set aside too, and it runs on for the caller to look at.
+    pub fn start_ready(run: &Run, mark: &str, seconds: f64) -> Res<(Machine, bool)> {
+        let mut m = Machine::start(run)?;
+        let how = m.wait_ready(mark, seconds);
+        if how == Began::Ready {
+            return Ok((m, true));
+        }
+        m.stop();
+        let kept = set_aside(&run.out, how);
+        drop(m); // its locks, before the next one takes them
+        eprintln!("ihu: the unit {}; that run's logs are kept in {}. Starting it once more", how.words(), kept.display());
+        let mut m = Machine::start(run)?;
+        let how = m.wait_ready(mark, seconds);
+        if how != Began::Ready {
+            let kept = set_aside(&run.out, how);
+            eprintln!("ihu: the unit {} again; logs in {}", how.words(), kept.display());
+        }
+        Ok((m, how == Began::Ready))
+    }
+
     /// Let it run to the end of its time, or until it ends by itself. False if it ended by itself and badly:
     /// QEMU gave up, or something killed it. (Ended by `ihu stop` or by closing its window it ends well.)
-    pub fn wait(&mut self) -> bool {
+    /// A start that stops on the way is said once and its logs are set aside; the unit is left as it is, to be
+    /// looked at.
+    pub fn wait_watching(&mut self, mark: &str) -> bool {
+        let log = self.out.join("ser0.txt");
+        let (mut quiet, mut settled) = (Quiet::new(Instant::now()), false);
         while self.running() && Instant::now() < self.deadline {
-            sleep(0.1);
+            if !settled {
+                let size = std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+                if std::fs::read(&log).map(|d| conf::has(&d, mark)).unwrap_or(false) {
+                    settled = true;
+                } else if quiet.stalled(size, Instant::now()) {
+                    settled = true;
+                    let kept = set_aside(&self.out, Began::Stalled);
+                    eprintln!("ihu: the unit {}; its logs so far are kept in {}. It is left as it is: `ihu stop`, then start it again", Began::Stalled.words(), kept.display());
+                }
+            }
+            sleep(if settled { 0.1 } else { 0.5 });
         }
         let ended = self.child.try_wait().ok().flatten();
         self.stop();
@@ -424,10 +484,74 @@ impl Drop for Machine {
     }
 }
 
+/// how a start went
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Began {
+    Ready,
+    /// its log went quiet before the start was done
+    Stalled,
+    /// still writing, but not done in the time it had
+    Late,
+    /// the machine ended
+    Ended,
+}
+impl Began {
+    pub fn words(self) -> &'static str {
+        match self {
+            Began::Ready => "has done its start",
+            Began::Stalled => "stopped in the middle of its start (its log went quiet)",
+            Began::Late => "did not finish its start in time",
+            Began::Ended => "ended during its start",
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Began::Ready => "ready",
+            Began::Stalled => "stalled",
+            Began::Late => "late",
+            Began::Ended => "ended",
+        }
+    }
+}
+
+/// seconds without a new byte in the debug log that mean a start has stopped
+pub const QUIET: f64 = 20.0;
+
+/// the debug log's size, and since when it is that
+struct Quiet {
+    size: u64,
+    since: Instant,
+}
+impl Quiet {
+    fn new(now: Instant) -> Quiet {
+        Quiet { size: 0, since: now }
+    }
+    fn stalled(&mut self, size: u64, now: Instant) -> bool {
+        if size != self.size {
+            (self.size, self.since) = (size, now);
+        }
+        now.duration_since(self.since).as_secs_f64() >= QUIET
+    }
+}
+
+/// The logs of a run that went wrong, copied to a folder of their own in `stalls/` before the next run writes
+/// over them: the one thing that can say why. Returns the folder. Nothing in `stalls/` is ever removed by us.
+pub fn set_aside(out: &Path, how: Began) -> PathBuf {
+    let now = std::time::SystemTime::now().duration_since(std::time::SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (y, mo, d, h, mi, s) = vcm::civil((now as i64 + crate::sys::utc_offset(now)).max(0) as u64);
+    let to = conf::root().join("stalls").join(format!("{y:04}-{mo:02}-{d:02}_{h:02}{mi:02}{s:02}-{}", how.word()));
+    if std::fs::create_dir_all(&to).is_ok() {
+        for f in ["ser0.txt", "ser1.txt", "ser2.txt", "ser3.txt", "ser4.txt", "io.txt", "vcm.txt", "qemu.log"] {
+            let _ = std::fs::copy(out.join(f), to.join(f));
+        }
+    }
+    to
+}
+
 /// QEMU's machine protocol on OUT/qmp.sock
 pub struct Qmp {
-    r: BufReader<UnixStream>,
-    w: UnixStream,
+    r: BufReader<Stream>,
+    w: Stream,
 }
 impl Qmp {
     pub fn open(out: &Path) -> Res<Qmp> {
@@ -441,7 +565,7 @@ impl Qmp {
         if own.exists() { Qmp::open_at(own) } else { Qmp::open(out) }
     }
     fn open_at(p: PathBuf) -> Res<Qmp> {
-        let s = UnixStream::connect(&p).map_err(|e| format!("{}: {e} (is a machine running with its logs there?)", p.display()))?;
+        let s = crate::sys::connect(&p).map_err(|e| format!("{}: {e} (is a machine running with its logs there?)", p.display()))?;
         s.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let mut q = Qmp { r: BufReader::new(s.try_clone().map_err(|e| e.to_string())?), w: s };
         // QEMU serves one client at a time on this socket: a second one connects and then hears nothing
@@ -525,7 +649,7 @@ pub fn quit(out: &Path) -> Res<()> {
             let _ = std::fs::remove_file(out.join("ihu.pid"));
             return err(format!("no running unit with its logs in {}", out.display()));
         };
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+        crate::sys::ask_to_end(pid as u32);
     }
     let (t, lock) = (Instant::now(), out.join("ihu.lock"));
     loop {
@@ -566,7 +690,7 @@ impl std::fmt::Display for Health {
 
 /// read from the monitor until it shows its prompt and is quiet, at most `limit` seconds; what came, and whether
 /// the prompt did
-fn to_prompt(s: &mut UnixStream, limit: f64) -> (String, bool) {
+fn to_prompt(s: &mut Stream, limit: f64) -> (String, bool) {
     let (t, mut text, mut buf) = (Instant::now(), String::new(), vec![0u8; 1 << 16]);
     loop {
         match s.read(&mut buf) {
@@ -587,7 +711,7 @@ fn to_prompt(s: &mut UnixStream, limit: f64) -> (String, bool) {
 /// for that at most `wait` seconds, 5 at least.
 pub fn monitor(out: &Path, command: &str, wait: f64) -> Res<String> {
     let p = out.join("monitor.sock");
-    let mut s = UnixStream::connect(&p).map_err(|e| format!("{}: {e} (is a machine running with its logs there?)", p.display()))?;
+    let mut s = crate::sys::connect(&p).map_err(|e| format!("{}: {e} (is a machine running with its logs there?)", p.display()))?;
     s.set_read_timeout(Some(Duration::from_millis(100))).ok();
     // QEMU serves one client at a time here: a second one connects and gets no prompt until the first is done
     if !to_prompt(&mut s, 5.0).1 {
@@ -627,5 +751,25 @@ mod wav_tests {
         super::finish_wav(&f);
         assert_eq!(std::fs::read(&f).unwrap(), other);
         let _ = std::fs::remove_file(&f);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_is_stalled_when_its_log_stays_as_it_is() {
+        let t = Instant::now();
+        let at = |s: f64| t + Duration::from_secs_f64(s);
+        let mut q = Quiet::new(t);
+        assert!(!q.stalled(0, at(5.0)) && !q.stalled(100, at(19.0)));
+        // it grew at 19 s: quiet is counted from there
+        assert!(!q.stalled(100, at(38.9)) && q.stalled(100, at(39.0)));
+        // and a new byte ends it
+        assert!(!q.stalled(101, at(60.0)));
+        // nothing at all from the first moment is a stall too
+        let mut q = Quiet::new(t);
+        assert!(!q.stalled(0, at(QUIET - 0.1)) && q.stalled(0, at(QUIET)));
     }
 }

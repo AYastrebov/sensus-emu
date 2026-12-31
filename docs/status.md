@@ -4,7 +4,7 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 56 of 56 (with one processor and with four), `cargo test` 88 in `tool/`
+Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 56 of 56 (with one processor and with four), `cargo test` 92 in `tool/`
 and 11 in `dim/`, `./ihu limits` 18 of 18, `./ihu off` 8 of 8; before the last changes also `./ihu tone` 4 of 4, `./ihu wifi` connected, and `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
 older than the last changes to the machine).
 On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and four) and 83 tests of `tool/`; `tone` and `wifi` were not run there.
@@ -13,7 +13,7 @@ On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and f
 
 | Area | Works | Missing or unsure |
 |---|---|---|
-| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown) |
+| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown). **The tool now notices it**: a start whose debug log stays as it is for 20 s (a healthy one never paused longer than 1 s in three measured starts) is stopped, its logs are copied to `stalls/`, and the unit is started once more; `ihu run` says it and leaves the unit. Tried with a machine frozen by hand 14 s into its start: `ihu check` then passed 56 of 56 at the second start. A real stall was not seen since |
 | Screen and touch | home screen, apps view, top view, settings, keyboard; taps and swipes | one home tile says "Navigation not available" |
 | Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC. **The unit's limits** are kept (sizes, samples, compressed formats, GLSL version, the back buffer wiped after a swap): `./ihu limits` 18 of 18 in the unit, 9 of them different with the PC's limits; the unit's own screens and Jelly, Boink, NES Player and Stopwatch cause no refusal | `notes/gles-gaps.md`: what a shader may do beyond its version, depth after a swap and the cost of drawing are still the PC's (58 fps is the display's rhythm, and Booboink has 58 fps in a car too, the owner's word; a heavier app could be slower there only); the wipe was never seen at work; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
 | Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
@@ -82,7 +82,7 @@ One board (IHU 3.2, R-Car H2), one dump, one OS image. An IHU 3.0 (R-Car H1) is 
 
 | What | State |
 |---|---|
-| The public copy (`pub/export.sh`) | 123 files, the leak scan passes; on GitHub as AYastrebov/sensus-emu, private (the last three additions are exported, not committed); its build job has not run there |
+| The public copy (`pub/export.sh`) | 124 files, the leak scan passes; on GitHub as AYastrebov/sensus-emu, private; its build job has not run there |
 | A copy of it built from nothing (new QEMU clone, set-up, build, import of the one dump, both crates' tests) | **PC**, 2026-12-29, in a temp folder on the author's PC: `./ihu check` 54 of 54 with the two libraries named, 54 of 54 with stand-ins, 53 of 54 with neither |
 | `./ihu-dim import` | the one set of display update files: both libraries byte for byte as the earlier tools made them |
 | Another PC, another dump, another display's files | never tried |

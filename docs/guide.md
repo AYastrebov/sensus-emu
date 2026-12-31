@@ -296,6 +296,7 @@ A file that cannot be read, an unknown key, or a value the unit cannot have is a
 
 | What you see | Look at |
 |---|---|
+| `the unit stopped in the middle of its start (its log went quiet)` | the rare start that ends in the unit's own debugger; the cause is not known. Nothing to do: the tool starts it once more by itself (`ihu run` leaves it: `./ihu stop`, then again). That run's logs are in `stalls/DATE_TIME-stalled/`: they are the evidence, keep them |
 | A command refuses to start | `./ihu doctor`; the message names the missing file or the lock ("in use": another unit has that folder or disk) |
 | Black screen | wait 35 s; then the last lines of `./ihu log`, and `out/io.txt` for "ihu-gl" warnings |
 | The start "did not finish" | `./ihu check`: the first FAIL line is the place; `./ihu log Exception` |

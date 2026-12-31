@@ -238,11 +238,9 @@ impl Settings {
 pub struct Lock(#[allow(dead_code)] std::fs::File);
 impl Lock {
     fn take(path: &Path, shared: bool, what: &str) -> Res<Lock> {
-        use std::os::fd::AsRawFd;
         let f = std::fs::OpenOptions::new().read(true).write(!shared).create(!shared).open(path).or_else(|_| std::fs::File::open(path));
         let f = f.map_err(|e| format!("{}: {e}", path.display()))?;
-        let how = if shared { libc::LOCK_SH } else { libc::LOCK_EX } | libc::LOCK_NB;
-        if unsafe { libc::flock(f.as_raw_fd(), how) } != 0 {
+        if !crate::sys::lock(&f, shared) {
             return err(format!("{what}: {} is in use by another ihu (a running unit? `ihu stop`, or give this one its own with -o or --keep)", path.display()));
         }
         Ok(Lock(f))
@@ -261,20 +259,7 @@ pub fn err<T>(text: impl Into<String>) -> Res<T> {
     Err(text.into())
 }
 
-/// Ctrl-C, a `kill`, a closed terminal: noted here, so that a run can end its machine and take its files away
-/// (qemu::watch_signals does that) instead of just being gone.
-static ASKED_TO_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-extern "C" fn note_signal(_: libc::c_int) {
-    ASKED_TO_END.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-pub fn note_signals() {
-    for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-        unsafe { libc::signal(s, note_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
-    }
-}
-pub fn asked_to_end() -> bool {
-    ASKED_TO_END.load(std::sync::atomic::Ordering::SeqCst)
-}
+pub use crate::sys::{asked_to_end, note_signals};
 
 /// Copy a big file so that the name `to` only ever holds a whole copy: an interrupted one leaves a file of
 /// another name, which the next try replaces.
@@ -399,7 +384,16 @@ mod tests {
         let a = Lock::alone(&f, "test").unwrap();
         assert!(Lock::alone(&f, "test").is_err() && Lock::shared(&f, "test").is_err());
         drop(a);
-        let b = Lock::shared(&f, "test").unwrap();
+        // Another test may be starting a program at this moment: between its fork and its exec the new process
+        // holds a copy of our open file, and the lock with it, for an instant.
+        let t = std::time::Instant::now();
+        let b = loop {
+            match Lock::shared(&f, "test") {
+                Ok(b) => break b,
+                Err(e) if t.elapsed().as_secs() >= 2 => panic!("{e}"),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        };
         assert!(Lock::shared(&f, "test").is_ok() && Lock::alone(&f, "test").is_err());
         drop(b);
         let _ = std::fs::remove_file(&f);

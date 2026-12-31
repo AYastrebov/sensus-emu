@@ -15,7 +15,7 @@
 //! (-netdev dgram,local.type=unix,local.path=QEMU,remote.type=unix,remote.path=OURS).
 use std::collections::HashSet;
 use std::io::Write;
-use std::os::unix::net::UnixDatagram;
+use crate::sys::Dgram;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -447,7 +447,7 @@ pub mod wifi {
 }
 
 struct Vcm {
-    sock: UnixDatagram,
+    sock: Dgram,
     theirs: PathBuf,
     log: Box<dyn Write + Send>,
     t0: Instant,
@@ -512,7 +512,7 @@ impl Vcm {
                 self.gate = None;
                 Ok("off".to_string())
             }
-            (Some(a), Some(g)) if g.fd().is_some() => {
+            (Some(a), Some(g)) if g.link().is_some() => {
                 let text = format!("on {}", a.join(" "));
                 g.allow(a);
                 Ok(text)
@@ -592,12 +592,8 @@ impl Vcm {
     /// Wait up to 100 ms for a frame from the unit; with a way out, for one from there too. True: the unit's
     /// socket has (or may have) one.
     fn wait(&self) -> bool {
-        let Some(fd) = self.gate.as_ref().and_then(|g| g.fd()) else { return true };
-        use std::os::unix::io::AsRawFd;
-        let mut fds = [libc::pollfd { fd: self.sock.as_raw_fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd, events: libc::POLLIN, revents: 0 }];
-        // SAFETY: two descriptors of ours, in an array that lives through the call
-        unsafe { libc::poll(fds.as_mut_ptr(), 2, 100) };
-        fds[0].revents != 0
+        let Some(link) = self.gate.as_ref().and_then(|g| g.link()) else { return true };
+        crate::sys::wait_either(&self.sock, link, 100)
     }
     /// lines of the gate for the log; one that begins with "once:" is written the first time only
     fn notes(&mut self, notes: Vec<String>) {
@@ -919,7 +915,7 @@ impl Drop for Handle {
 pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::drive::Drive>, allow: Option<Vec<String>>) -> Result<Handle, String> {
     let _ = std::fs::remove_file(ours);
     let _ = std::fs::remove_file(theirs);
-    let sock = UnixDatagram::bind(ours).map_err(|e| format!("{}: {e}", ours.display()))?;
+    let sock = crate::sys::dgram(ours).map_err(|e| format!("{}: {e}", ours.display()))?;
     sock.set_read_timeout(Some(Duration::from_millis(100))).map_err(|e| e.to_string())?;
     crate::sys::roomy(&sock);
     // sending never waits long: see `send`
@@ -1183,13 +1179,13 @@ mod tests {
     }
 
     /// a stand-in with a socket of QEMU's that the test reads, and nothing written to a log
-    fn stand_in(name: &str) -> (Vcm, UnixDatagram, PathBuf) {
+    fn stand_in(name: &str) -> (Vcm, Dgram, PathBuf) {
         let dir = std::env::temp_dir().join(format!("ihu-vcm-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let qemu = UnixDatagram::bind(dir.join("qemu.sock")).unwrap();
+        let qemu = crate::sys::dgram(&dir.join("qemu.sock")).unwrap();
         qemu.set_nonblocking(true).unwrap();
-        let sock = UnixDatagram::unbound().unwrap();
+        let sock = crate::sys::dgram_unbound().unwrap();
         sock.set_write_timeout(Some(SEND_WAIT)).unwrap();
         let car = Arc::new(crate::drive::Drive::new(crate::drive::Route::round(57.7089, 11.9746), 0.0));
         let v = Vcm {
@@ -1229,7 +1225,7 @@ mod tests {
         f.extend(payload);
         f
     }
-    fn answers(q: &UnixDatagram) -> Vec<Vec<u8>> {
+    fn answers(q: &Dgram) -> Vec<Vec<u8>> {
         let mut buf = [0u8; 2048];
         std::iter::from_fn(|| q.recv(&mut buf).ok().map(|n| buf[..n].to_vec())).collect()
     }

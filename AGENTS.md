@@ -6,7 +6,7 @@ display. This repository is public and holds no firmware.
 
 ## Hard rules
 
-- **Nothing of a unit goes into git**: no dump, no file made from one (`units/`, `out/`, disk files, `ihu.toml`,
+- **Nothing of a unit goes into git**: no dump, no file made from one (`units/`, `out/`, `stalls/`, disk files, `ihu.toml`,
   `shots/`, `dim/assets/`), no decompiled code, no address or byte of an OS image, no excerpt of a unit's log beyond a
   short token, nothing that names one car. `.gitignore` covers the folders; the rule covers what you write.
 - **The dump is only read.** Any work that needs the unit to write uses `--keep DIR` or a disk the tool made.
@@ -24,7 +24,7 @@ display. This repository is public and holds no firmware.
 ./ihu help                          # every command and flag
 ./ihu doctor                        # what is missing
 ./ihu check                         # after a change to machine/ or tool/: 56 PASS lines, 2 min; also --smp 4
-(cd tool && cargo test --release)   # 88 passed;  (cd dim && cargo test --release): 11 passed
+(cd tool && cargo test --release)   # 92 passed;  (cd dim && cargo test --release): 11 passed
 ninja -C build qemu-system-arm      # after an edit in machine/ (the files are linked into qemu-src)
 ./ihu try APP 300 [-o DIR]          # sideload an app and open it; its log lines follow
 ./ihu run 300 -o DIR                # a unit; then ./ihu tap|shot|log|speed|car|console ... -o DIR
@@ -43,7 +43,7 @@ If the `ihu` MCP server is connected (`notes/mcp.md`), its `read` and `execute` 
 | Is X supported? How sure is a claim? | `docs/status.md` |
 | How a part works; which file models what; the run folder's files; the network addresses | `docs/architecture.md` |
 | Build, checks, debugging a stop, adding a device, signal, modem answer, MCP method | `docs/development.md` |
-| Anything that differs between operating systems; the macOS port | `tool/src/sys.rs`, `docs/macos.md` |
+| Anything that differs between operating systems; the macOS port; the plan for Windows | `tool/src/sys.rs`, `docs/macos.md`, `docs/windows.md` |
 | A link's protocol (vehicle processor, modem, driver display, touch, sound) | the note in `notes/`; the table in `docs/architecture.md` names each |
 | The driver display's drawing and rules | `dim/README.md` |
 | Licences, and what comes from whom | `CREDITS.md` |

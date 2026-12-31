@@ -30,8 +30,8 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 4` | 56 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 88 passed |
-| anything with `cfg!`, `libc::` or an outside program in `tool/` or `dim/` | `cargo check --release --target aarch64-apple-darwin --no-default-features` in both | no error (`docs/macos.md`) |
+| `tool/` | `(cd tool && cargo test --release)` | 92 passed |
+| anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
 | graphics (`machine/ihu_gl.h`, `ihu_gles.h`) | `./ihu limits` | 18 PASS |

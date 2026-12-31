@@ -472,8 +472,11 @@ mod tests {
         std::fs::write(dir.join("p.001"), [b.clone(), b.clone()].concat()).unwrap();
         assert!(assemble(&dir, &to).unwrap_err().contains("1024 bytes"));
         std::fs::remove_file(dir.join("p.001")).unwrap();
-        std::os::unix::fs::symlink(dir.join("p.000"), dir.join("p.001")).unwrap();
-        assert!(assemble(&dir, &to).unwrap_err().contains("not a plain file"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("p.000"), dir.join("p.001")).unwrap();
+            assert!(assemble(&dir, &to).unwrap_err().contains("not a plain file"));
+        }
         assert!(!to.exists() && !to.with_extension("part").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

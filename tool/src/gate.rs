@@ -20,8 +20,7 @@ use crate::sys::EndsWithUs;
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::UnixStream;
+use crate::sys::Stream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -33,7 +32,7 @@ const MAX_FRAME: usize = 65_600;
 pub struct Gate {
     allow: Vec<String>,
     child: Child,
-    link: Option<UnixStream>,
+    link: Option<Stream>,
     socket: PathBuf,
     inbuf: Vec<u8>,
     /// the Ethernet address of the unit that the carrier has been told
@@ -206,7 +205,7 @@ impl Gate {
             // no machine, no processor: a user network and our socket on one hub. No port of this PC is opened.
             // (At the gateway's address it would reach this PC's own services: `out` never lets a frame to it.)
             let net = format!("user,id=u,ipv6=off,net=198.18.0.0/16,host={},dns=198.18.32.3,dhcpstart={}", ip(modem), ip(unit));
-            let s = format!("stream,id=s,server=on,addr.type=unix,addr.path={}", socket.to_string_lossy().replace(',', ",,"));
+            let s = format!("stream,id=s,server=on,{}", crate::sys::netdev_at("addr", &socket)?);
             Command::new(crate::conf::qemu())
                 .args(["-M", "none", "-nodefaults", "-display", "none", "-monitor", "none", "-serial", "none", "-netdev", &net, "-netdev", &s])
                 .args(["-netdev", "hubport,id=a,hubid=0,netdev=u", "-netdev", "hubport,id=b,hubid=0,netdev=s"])
@@ -220,7 +219,7 @@ impl Gate {
         let mut g = Gate { allow, child, link: None, socket, inbuf: vec![], told: None, named: HashMap::new(), tx, rx, asking: HashMap::new() };
         let t0 = Instant::now();
         while g.link.is_none() {
-            match UnixStream::connect(&g.socket) {
+            match crate::sys::connect(&g.socket) {
                 Ok(s) => g.link = Some(s),
                 Err(e) if t0.elapsed() > Duration::from_secs(5) || matches!(g.child.try_wait(), Ok(Some(_))) => {
                     return Err(format!("the way out to the internet ({}) does not take our connection at {} ({e})", if passt { "passt" } else { "QEMU" }, g.socket.display()));
@@ -239,8 +238,8 @@ impl Gate {
         self.allow = allow;
     }
 
-    pub fn fd(&self) -> Option<i32> {
-        self.link.as_ref().map(|s| s.as_raw_fd())
+    pub fn link(&self) -> Option<&Stream> {
+        self.link.as_ref()
     }
 
     pub fn list(&self) -> String {
@@ -332,20 +331,18 @@ impl Gate {
                 }
             }
         }
-        let Some(fd) = self.fd() else { return got };
+        let Some(link) = self.link.as_ref() else { return got };
         let mut buf = [0u8; 65536];
-        loop {
-            // SAFETY: fd is our open socket, buf is ours and as long as we say
-            let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), libc::MSG_DONTWAIT) };
-            if n > 0 {
-                self.inbuf.extend(&buf[..n as usize]);
-                continue;
+        let ended = loop {
+            match crate::sys::read_now(link, &mut buf) {
+                Ok(0) => break true,
+                Ok(n) => self.inbuf.extend(&buf[..n]),
+                Err(e) => break e.kind() != std::io::ErrorKind::WouldBlock,
             }
-            if n == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock {
-                got.notes.push("the way out has ended: its program closed our connection".into());
-                self.link = None;
-            }
-            break;
+        };
+        if ended {
+            got.notes.push("the way out has ended: its program closed our connection".into());
+            self.link = None;
         }
         while self.inbuf.len() >= 4 {
             let n = u32::from_be_bytes(self.inbuf[..4].try_into().unwrap()) as usize;

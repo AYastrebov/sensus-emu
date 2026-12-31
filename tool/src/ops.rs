@@ -83,10 +83,9 @@ pub fn check(mut set: Settings, out: &Path) -> Res<u32> {
     let unit_name = set.unit.clone();
     let screen = out.join("screen.ppm");
     let _ = std::fs::remove_file(&screen);
-    let mut m = Machine::start(&Run { set, out: out.to_path_buf(), seconds: 300, extra: vec![] })?;
     // When the launcher is ready (about 65 s; a slow or busy PC gets up to 240 s) and has had 15 s more: a finger
     // on the third tile of the home screen, which opens it, 6 s later again, which closes it; then a picture.
-    let ready = m.wait_for(READY, 240.0);
+    let (mut m, ready) = Machine::start_ready(&Run { set, out: out.to_path_buf(), seconds: 300, extra: vec![] }, READY, 240.0)?;
     if ready {
         sleep(15.0);
         let _ = m.tap(384, 552);
@@ -248,9 +247,9 @@ pub fn try_app(mut set: Settings, given: &Path, out: &Path, seconds: u64) -> Res
     set.keep.clear();
     set.hard_disk = true;
     set.disk = hdd.to_string_lossy().into_owned();
-    let mut m = Machine::start(&Run { set, out: out.to_path_buf(), seconds: seconds.max(150), extra: vec![] })?;
+    let (mut m, ready) = Machine::start_ready(&Run { set, out: out.to_path_buf(), seconds: seconds.max(150), extra: vec![] }, READY, 240.0)?;
     let log = out.join("ser0.txt");
-    if !m.wait_for(READY, 240.0) {
+    if !ready {
         m.stop();
         return err(format!("the unit did not finish its start (log: {})", log.display()));
     }
@@ -591,8 +590,8 @@ pub fn cmd(mut set: Settings, keep: &Path, commands: &[String], files: &[String]
     set.log_devices = 0;
     set.keep = keep.to_string_lossy().into_owned();
     let out = work.join("run");
-    let mut m = Machine::start(&Run { set, out: out.clone(), seconds: 400, extra: vec![] })?;
-    if !m.wait_for(READY, 200.0) {
+    let (mut m, ready) = Machine::start_ready(&Run { set, out: out.clone(), seconds: 400, extra: vec![] }, READY, 200.0)?;
+    if !ready {
         return err(format!("the unit did not finish its start (log: {})", out.join("ser0.txt").display()));
     }
     let mut tries = 0;
@@ -632,8 +631,8 @@ pub fn wifi(mut set: Settings, out: &Path) -> Res<bool> {
     set.log_devices = 0;
     set.keep.clear();
     set.network = "vcm".into();
-    let mut m = Machine::start(&Run { set, out: out.to_path_buf(), seconds: 300, extra: vec![] })?;
-    if !m.wait_for(READY, 240.0) {
+    let (mut m, ready) = Machine::start_ready(&Run { set, out: out.to_path_buf(), seconds: 300, extra: vec![] }, READY, 240.0)?;
+    if !ready {
         return err(format!("the unit did not finish its start (log: {})", out.join("ser0.txt").display()));
     }
     let steps: &[(&[i32], f64)] = &[

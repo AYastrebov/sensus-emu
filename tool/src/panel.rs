@@ -485,7 +485,7 @@ fn end(child: &mut Child, out: &Path) {
     if qemu::quit(out).is_ok() && gone(child, 8) {
         return;
     }
-    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    crate::sys::ask_to_end(child.id());
     if !gone(child, 5) {
         let _ = child.kill();
         let _ = child.wait();
@@ -739,7 +739,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
             // `ihu run` is still preparing), or on a second press, the child gets the signal itself: the
             // machine ends with it. The timer sees the end; nothing waits here.
             if st.stop_asked || qemu::quit(&st.out).is_err() {
-                unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+                crate::sys::ask_to_end(pid);
             }
             st.stop_asked = true;
         });
@@ -1130,11 +1130,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
                 let folder = conf::root().join("shots");
                 let t = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 // this PC's time of day in the name, as the unit's clock shows it
-                let t = {
-                    let (secs, mut tm) = (t as libc::time_t, unsafe { std::mem::zeroed::<libc::tm>() });
-                    unsafe { libc::localtime_r(&secs, &mut tm) };
-                    t as i64 + tm.tm_gmtoff
-                };
+                let t = t as i64 + crate::sys::utc_offset(t);
                 let (y, mo, day, h, m, s) = crate::vcm::civil(t.max(0) as u64);
                 let tmp = out.join("save.ppm");
                 let mut done = vec![];

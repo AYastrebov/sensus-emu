@@ -1,8 +1,6 @@
 //! The unit's screen as the machine paints it for the panel: OUT/screen.map, a file both programs map into their
 //! memory (machine/ihu_du.h, IHU_SCREEN). Words 0 to 4: a mark, width, height, a count that is odd while a picture
 //! is being painted, and a count of ours: the machine paints only while it goes up. The pixels start at byte 4096.
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
@@ -11,9 +9,9 @@ const PIXELS: usize = 1024; // in words
 
 pub struct Screen {
     file: PathBuf,
-    inode: u64,
+    id: u64,
+    map: crate::sys::Shared,
     words: *mut u32,
-    len: usize, // in bytes
     pub w: u32,
     pub h: u32,
     seen: u32,
@@ -31,13 +29,11 @@ impl Screen {
         if len <= PIXELS * 4 {
             return None;
         }
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, f.as_raw_fd(), 0) };
-        if p == libc::MAP_FAILED {
-            return None;
-        }
-        let mut s = Screen { file, inode: m.ino(), words: p as *mut u32, len, w: 0, h: 0, seen: 0 };
+        let map = crate::sys::Shared::open(&f, len)?;
+        let words = map.at as *mut u32;
+        let mut s = Screen { file, id: crate::sys::file_id(&m), map, words, w: 0, h: 0, seen: 0 };
         (s.w, s.h) = (s.word(1).load(Ordering::Acquire), s.word(2).load(Ordering::Acquire));
-        let fits = (1..=4096).contains(&s.w) && (1..=4096).contains(&s.h) && (PIXELS + (s.w * s.h) as usize) * 4 <= len;
+        let fits = (1..=4096).contains(&s.w) && (1..=4096).contains(&s.h) && (PIXELS + (s.w * s.h) as usize) * 4 <= s.map.len;
         (s.word(0).load(Ordering::Acquire) == MAGIC && fits).then_some(s)
     }
     fn word(&self, i: usize) -> &AtomicU32 {
@@ -45,7 +41,7 @@ impl Screen {
     }
     /// still the file that lies there: a new run makes a new one
     pub fn current(&self) -> bool {
-        std::fs::metadata(&self.file).is_ok_and(|m| m.ino() == self.inode)
+        std::fs::metadata(&self.file).is_ok_and(|m| crate::sys::file_id(&m) == self.id)
     }
     /// somebody looks: to be said more often than once a second
     pub fn ask(&self) {
@@ -76,11 +72,6 @@ impl Screen {
         }
         self.seen = seq;
         true
-    }
-}
-impl Drop for Screen {
-    fn drop(&mut self) {
-        unsafe { libc::munmap(self.words as *mut libc::c_void, self.len) };
     }
 }
 
