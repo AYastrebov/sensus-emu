@@ -73,8 +73,13 @@ pub fn default_hdd() -> PathBuf {
 pub fn hdd(set: &Settings) -> PathBuf {
     if set.disk.is_empty() { default_hdd() } else { PathBuf::from(&set.disk) }
 }
+/// The folder of the running unit and its logs: out/, or IHU_OUT (what -o DIR is for one command).
+pub fn run_folder() -> PathBuf {
+    std::env::var_os("IHU_OUT").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| root().join("out"))
+}
 pub fn settings_file() -> PathBuf {
-    root().join("ihu.toml")
+    // IHU_SETTINGS: another file than ihu.toml, for a test that must leave the owner's settings as they are
+    std::env::var_os("IHU_SETTINGS").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| root().join("ihu.toml"))
 }
 
 /// What the unit is given at a start. `ihu panel` edits this; flags of `ihu run` change it for one run. The

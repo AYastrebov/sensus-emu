@@ -26,7 +26,7 @@ and says each refusal in a line "ihu-strict:" of `io.txt`; `ihu try` prints thes
 | A shader's `#extension` that the unit's driver does not name | a line only: the unit's compiler may know more than the driver names |
 | A window's back buffer after `eglSwapBuffers` | wiped to magenta: a program that draws only what changed shows it |
 
-`./ihu limits` runs a program in the unit that asks and tries all of this (`test/limits`): 18 PASS lines. With
+`./ihu limits` runs a program in the unit that asks and tries all of this (`test/limits`): 20 PASS lines, two of them for the back buffer (green before a swap, magenta after; with the PC's limits it stays green). With
 `--pc-limits` 9 of the 18 answers differed from the unit's on the PC it was written on (**PC**): largest texture
 65536, 51 compressed formats with S3TC, S3TC and a texture 16384 wide taken, anisotropic filtering taken, GLSL ES
 3.10 compiled. The unit's own start, home screen, apps view and top view cause no refusal and show no magenta

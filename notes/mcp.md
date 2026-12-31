@@ -32,7 +32,8 @@ The list `METHODS` in `tool/src/mcp.rs` is the truth.
 
 - **It never widens the unit's network.** `start` takes the settings as they are and refuses when they let the unit
   out (`open`, `filtered`): that stays the user's choice, made at the command line or in the panel.
-- It works on the default run folder `out/`, as `ihu run` and the panel do. Pictures go to `out/mcp/`.
+- It works on the default run folder `out/`, as `ihu run` and the panel do; `ihu mcp -o DIR` puts the server and
+  every command it runs into another folder. Pictures go to `mcp/` in it.
 - The code runs in QuickJS inside the server (64 MB, a time limit): no files, network or modules. It is not a
   process of its own: the only caller is the user's own agent on this PC, over stdio.
 - stderr names the tool and the methods a run called, never the code.
@@ -43,5 +44,7 @@ One session through the protocol: `start` (home screen up), tap, swipe to the ap
 returned), `display` (the unit's three screens and what plays), `apps`, `log`, `displayPicture` (image), `stop`;
 `read` refused `stop`. The tool list is 2 kB.
 
-Not tried: `console`, `usbIn`, `put`, `pick`, `waitFor` through the server (their commands work at the command
-line), and a real MCP client.
+Then with a real client (2026-12-31, the official Python MCP SDK, protocol 2025-11-25): both tools listed, `read`
+marked read-only and refusing `stop`; `status`, `settings`, `apps`, `start`, `tap`, `screen` (image), `speed`, `waitFor`,
+`display`, `log`, `displayPicture` (image), `stop`. Not tried through the server: `console`, `usbIn`, `put`, `pick`
+(their commands work at the command line), and a coding agent as the client.

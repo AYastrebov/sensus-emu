@@ -30,7 +30,8 @@ use std::path::PathBuf;
 const HELP: &str = "\
 ihu: the emulated Sensus head unit
 
-  ihu panel                     a window with the settings and the buttons for all of this
+  ihu panel                     a window with the settings and the buttons for all of this (-o DIR: its unit's
+                                logs there and not in out/)
   ihu panel compact             the same, opened as its compact view: the screen, Start and Stop, the speed
   ihu run [SECONDS] [-- QEMU OPTIONS]
                                 start the unit; logs in out/ (ser0.txt is its debug port, io.txt the
@@ -45,7 +46,7 @@ ihu: the emulated Sensus head unit
   ihu limits                    the graphics limits test: a program in the unit asks for the limits and tries what
                                 the unit's chip refuses (--pc-limits shows what the PC would take); about 2 min
   ihu mcp                      an MCP server on stdin/stdout for coding agents: two tools, read and execute, that
-                               run JavaScript against the object `ihu` (notes/mcp.md)
+                               run JavaScript against the object `ihu` (notes/mcp.md); -o DIR: its unit there
   ihu console [COMMAND]        a console in the running unit: install (once, onto its disk), open (after a start),
                                then a command, or none for a prompt
   ihu log [-f] [WORD]          the unit's boot log (its debug port); -f follows it, WORD keeps the lines with it
@@ -68,7 +69,8 @@ ihu: the emulated Sensus head unit
                                 by script. The unit itself has no driver for one: an app must bring it
   ihu pad press A right [MS]    press buttons: a b x y up down left right lb rb ls rs menu view, lt= rt= lx= ly= rx= ry=
   ihu pad hold [BUTTONS]        hold them until the next word (none: let go)          ihu pad out   pull it out
-  ihu stop                      end the running unit, and wait until it is gone
+  ihu stop [now]                end the running unit, and wait until it is gone. A unit that remembers (--keep)
+                                is switched off in order first, as by ihu off; now: at once, as a plug pulled
   ihu off                       switch the running unit off as the car does: it saves, ends its programs and lets
                                 go of its power, and the machine ends; about 20 s. (stop pulls the plug.)
   ihu carconfig [read|N...]     what the car has, as the unit knows it. read: learn it from the running unit (once);
@@ -270,13 +272,16 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
         a.set.validate()?;
     }
     let root = conf::root();
-    let out = |name: &str| absolute(a.out.clone().unwrap_or_else(|| root.join(name)));
+    let out = |name: &str| absolute(a.out.clone().unwrap_or_else(|| if name == "out" { conf::run_folder() } else { root.join(name) }));
     let disk_arg = |i: usize| a.rest.get(i).map(|d| absolute(PathBuf::from(d))).unwrap_or_else(|| conf::hdd(&a.set));
     match command {
         "settings" => print!("{}\n{}", toml::to_string(&a.set).map_err(|e| e.to_string())?, SETTINGS_HELP),
         "run" => {
             let mut r = qemu::Run::new(a.set.clone());
             r.out = out("out");
+            if a.set.sound != "off" && a.set.processors == 1 {
+                eprintln!("ihu: sound with one processor has gaps (measured: 70 to 240 ms of silence in two seconds); --smp 4 has none");
+            }
             if let Some(s) = a.rest.first() {
                 r.seconds = s.parse().map_err(|_| "run takes a number of seconds")?;
             }
@@ -304,7 +309,7 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             return Ok(!ok as i32);
         }
         "tone" => {
-            let ok = ops::tone(a.set.clone(), &root.join("out/tone"), a.wait)?;
+            let ok = ops::tone(a.set.clone(), &root.join("out/tone"), a.wait, a.rest.iter().any(|x| x == "one"))?;
             return Ok(!ok as i32);
         }
         "limits" => {
@@ -383,7 +388,13 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             }
         }
         #[cfg(feature = "mcp")]
-        "mcp" => mcp::serve()?,
+        "mcp" => {
+            // the server and every command it runs work in one folder: -o DIR is handed on as IHU_OUT
+            if a.out.is_some() {
+                std::env::set_var("IHU_OUT", out("out"));
+            }
+            mcp::serve()?
+        }
         #[cfg(not(feature = "mcp"))]
         "mcp" => return err("this build has no MCP server (it was built without the feature `mcp`)"),
         "tap" => {
@@ -438,7 +449,15 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
                 _ => return err("pad in [EVENTFILE|script], pad out, pad press BUTTON... [MS], pad hold [BUTTON...]"),
             });
         }
-        "stop" => qemu::quit(&out("out"))?,
+        "stop" => {
+            let o = out("out");
+            // a unit that remembers is switched off as the car does it, so that it saves; a plug pulled looks
+            // like a crash to it at its next start
+            if !a.rest.iter().any(|x| x == "now") && ops::off_first(&o) {
+                return Ok(0);
+            }
+            qemu::quit(&o)?
+        }
         "off" => {
             let ok = ops::off(&out("out"))?;
             return Ok(!ok as i32);
@@ -564,10 +583,13 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             let file = |i: usize| a.rest.get(i).map(|d| absolute(PathBuf::from(d)));
             match a.rest.first().map(String::as_str) {
                 None => {
-                    let d = conf::hdd(&set);
+                    // a look only: this call's --disk FILE is shown, the settings file is left alone
+                    let set = &a.set;
+                    let d = conf::hdd(set);
                     println!("{}{}", if set.disk.is_empty() { "the default disk\n" } else if set.disk_is_dump { "an attached dump, never written\n" } else { "an attached disk\n" }, if d.exists() { disk::show(&d)? } else { format!("{}: not there yet; made at the first start\n", d.display()) });
                     return Ok(0);
                 }
+                Some(word) if a.set.disk != set.disk => return err(format!("--disk is not for disk {word}: the file is named after the word (ihu disk {word} FILE)")),
                 Some("new") => {
                     let d = file(1).unwrap_or_else(conf::default_hdd);
                     disk::mkhdd(&d)?;
@@ -609,7 +631,7 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             print!("{table}");
         }
         #[cfg(feature = "panel")]
-        "panel" => panel::run(a.set.clone(), a.rest.iter().any(|x| x == "compact"))?,
+        "panel" => panel::run(a.set.clone(), a.rest.iter().any(|x| x == "compact"), out("out"))?,
         #[cfg(not(feature = "panel"))]
         "panel" => return err("this build has no panel (cargo build --release --features panel)"),
         other => return err(format!("no such command: {other} (ihu help)")),

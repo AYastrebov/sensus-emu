@@ -4,8 +4,8 @@ State of 2026-12-30. All of it is **PC**: seen in this emulator with one IHU 3.2
 None of it says what a car does. Where a statement rests on reading the firmware and not on a run, it says **read**;
 many of those readings were done once, by one reader.
 
-Checks that pass on the current build, on Linux, 2026-12-30: `./ihu check` 56 of 56 (with one processor and with four), `cargo test` 92 in `tool/`
-and 11 in `dim/`, `./ihu limits` 18 of 18, `./ihu off` 8 of 8; before the last changes also `./ihu tone` 4 of 4, `./ihu wifi` connected, and `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
+Checks that pass on the current build, on Linux, 2026-12-31: `./ihu check` 56 of 56 (with one processor and with four), `cargo test` 92 in `tool/`
+and 11 in `dim/`, `./ihu limits` 20 of 20, `./ihu off` 8 of 8, `./ihu tone` 4 of 4, `./ihu wifi` connected; before the last changes also `./ihu bench`: a start in 31 s (the speed build of `machine/pgo.sh` is
 older than the last changes to the machine).
 On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and four) and 83 tests of `tool/`; `tone` and `wifi` were not run there.
 
@@ -13,13 +13,13 @@ On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and f
 
 | Area | Works | Missing or unsure |
 |---|---|---|
-| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown). **The tool now notices it**: a start whose debug log stays as it is for 20 s (a healthy one never paused longer than 1 s in three measured starts) is stopped, its logs are copied to `stalls/`, and the unit is started once more; `ihu run` says it and leaves the unit. Tried with a machine frozen by hand 14 s into its start: `ihu check` then passed 56 of 56 at the second start. A real stall was not seen since |
+| Start | the whole of `Startup.exe`: 31 programs, 39 processes; home screen in 33 s (35 s with four processors); no exception in 5 min | one start in many stops early in the unit's debugger (seen three times; in the one log that was kept `NEventWatcher.exe` raises an exception before that; cause unknown). **The tool now notices it**: a start whose debug log stays as it is for 20 s (a healthy one never paused longer than 1 s in three measured starts) is stopped, its logs are copied to `stalls/`, and the unit is started once more; `ihu run` says it and leaves the unit. Tried with a machine frozen by hand 14 s into its start: `ihu check` then passed 56 of 56 at the second start. **It caught a real one** on 2026-12-31 (not a run of the test; logs in `stalls/2026-12-31_102106-stalled`): `HMIManager.exe` is created 5 s into the start, the unit's own watchdog (`NEventWatcher.exe`) reports its event queue unserved for 30 s at 0:59 and raises the exception, and the debugger stops the unit. The same lines as in the earlier kept log; why HMIManager hangs is not known |
 | Screen and touch | home screen, apps view, top view, settings, keyboard; taps and swipes | one home tile says "Navigation not available" |
-| Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC. **The unit's limits** are kept (sizes, samples, compressed formats, GLSL version, the back buffer wiped after a swap): `./ihu limits` 18 of 18 in the unit, 9 of them different with the PC's limits; the unit's own screens and Jelly, Boink, NES Player and Stopwatch cause no refusal | `notes/gles-gaps.md`: what a shader may do beyond its version, depth after a swap and the cost of drawing are still the PC's (58 fps is the display's rhythm, and Booboink has 58 fps in a car too, the owner's word; a heavier app could be slower there only); the wipe was never seen at work; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
+| Graphics | Qt and OpenGL ES apps at 58 fps; 245 calls passed to the PC. **The unit's limits** are kept (sizes, samples, compressed formats, GLSL version, the back buffer wiped after a swap): `./ihu limits` 20 of 20 in the unit, 10 of them different with the PC's limits; the unit's own screens and Jelly, Boink, NES Player and Stopwatch cause no refusal | `notes/gles-gaps.md`: what a shader may do beyond its version, depth after a swap and the cost of drawing are still the PC's (58 fps is the display's rhythm, and Booboink has 58 fps in a car too, the owner's word; a heavier app could be slower there only); the wipe was never seen at work; PVRTC textures grey; 31 extension calls unanswered; camera/video textures empty |
 | Navigation map | the program runs | its shaders are PowerVR binaries, replaced by empty ones: no map, here or on the driver display |
 | Storage | eMMC (read-only dump), a hard disk of ours with nine partitions, serial flash, RAM disk | the disk is empty: no maps, speech, Gracenote or the apps the dumped unit had; no real disk dump was tried |
 | USB | three hosts; a stick as `\UH10`, readable and writable; in and out while running; an Xbox One S pad (`ihu pad`), for an app that brings a driver | the pad following a real one with buttons pressed; phones (CarPlay, Android Auto over cable); exFAT and NTFS sticks |
-| Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor |
+| Sound | the music output, to the PC or a file; the car's grant to an app | phone and speech outputs, microphone, volume; gaps with one processor (`./ihu tone one`: 6 to 21 of 188 pages silent in three runs; none with four) |
 | Bluetooth | the unit sets its chip up, says that no phone is connected, searches and finds none (`notes/bluetooth.md`; on a Mac and on Linux; the search was tried on a Mac only) | phones: no radio, no pairing |
 | Tuner, MOST, cameras | | no models |
 | Shutdown and reset | every device is reset. `./ihu off`: the car's shutdown order, the unit saves, ends in order ("Normal End") and switches itself off, the machine ends, 18 to 19 s (three runs); a kept unit knows it at its next start | the other reasons (reset of settings, of user data), a wake-up during a shutdown, standby: not tried |
@@ -61,10 +61,9 @@ On a Mac, before those two came in: `./ihu check` 55 of 55 (one processor, and f
 | | Result |
 |---|---|
 | Commands, panel, console, MCP server | work as described in `guide.md` |
-| Panel | typing into its fields was never driven by a test (clicks were); the log filter is unit-tested only |
-| MCP | driven through the protocol by a script; not with a real client; `console`, `usbIn`, `put`, `pick`, `waitFor` not called through it |
+| Panel | typing was driven in two fields only (a name, the minutes), and "Switch off" and "Graphics limits" were clicked, on a hidden screen; the file choosers were never driven; the log filter is unit-tested only |
+| MCP | driven through the protocol by a script, and by a real client (the official Python MCP SDK: start, tap, pictures, speed, `waitFor`, stop); not by a coding agent; `console`, `usbIn`, `put`, `pick` not called through it |
 | Import | one dump, from one file and from parts; a damaged part and a non-dump are refused. A dump of another software release: never seen |
-| `ihu disk --disk FILE` | ignores the flag (shows the settings' disk); `ihu apps --disk FILE` works |
 
 ## Scope
 

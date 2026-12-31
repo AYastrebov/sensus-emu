@@ -388,6 +388,24 @@ pub fn off(out: &Path) -> Res<bool> {
     Ok(ok && gone)
 }
 
+/// For `ihu stop`: a unit that remembers (--keep) and has started is switched off in order, as the car does it.
+/// True: it ended that way. False: it is no such unit, or it did not end in 45 s; the caller ends it then.
+pub fn off_first(out: &Path) -> bool {
+    let kept = std::fs::read_to_string(out.join("unit.name")).map(|t| t.lines().nth(1) == Some("kept")).unwrap_or(false);
+    let ready = std::fs::read(out.join("ser0.txt")).map(|d| conf::has(&d, READY)).unwrap_or(false);
+    if !kept || !ready || qemu::alive(out).is_none() || crate::car::say(out, &vec![0x81, 0x85, 0x00]).is_err() {
+        return false;
+    }
+    eprintln!("a unit that remembers: switching it off in order first (ihu stop now pulls the plug)");
+    let t = std::time::Instant::now();
+    while qemu::alive(out).is_some() && t.elapsed().as_secs() < 45 {
+        sleep(0.5);
+    }
+    let gone = qemu::alive(out).is_none();
+    eprintln!("{}", if gone { format!("the unit switched itself off, {:.0} s after the order", t.elapsed().as_secs_f64()) } else { "it did not switch itself off in 45 s: ending it".into() });
+    gone
+}
+
 /// The lines in which the graphics stand-in refused something as the unit's chip would (machine/ihu_gles.h).
 pub fn beyond_the_unit(out: &Path) -> Vec<String> {
     let io = std::fs::read_to_string(out.join("io.txt")).unwrap_or_default();
@@ -410,7 +428,7 @@ pub fn limits(set: Settings, keep: &Path, wait: u64) -> Res<bool> {
     let as_unit = set.unit_limits;
     std::fs::create_dir_all(keep).map_err(|e| e.to_string())?;
     let app = "\\HDD3\\Qt\\0x000000B6\\app\\";
-    let said = cmd(set, keep, &[format!("{app}limits.exe"), format!("type {app}limits.txt")], &[exe.to_string_lossy().into_owned()], wait)?;
+    let said = cmd(set, keep, &[format!("{app}limits.exe wipe"), format!("type {app}limits.txt")], &[exe.to_string_lossy().into_owned()], wait)?;
     let got = limits_said(&said);
     if !said.contains("done") {
         print!("{said}");
@@ -436,13 +454,15 @@ pub fn limits(set: Settings, keep: &Path, wait: u64) -> Res<bool> {
         ("samples-4-error", 0, "a renderbuffer with 4 samples is taken"),
         ("glsl-300-compiles", 1, "a shader in GLSL ES 3.00 compiles"),
         ("glsl-310-compiles", 0, "a shader in GLSL ES 3.10 does not"),
+        ("before-swap-colour", 0x00ff00, "a window's back buffer holds what was drawn (green)"),
+        ("after-swap-colour", 0xff00ff, "after a swap it holds that no more (wiped to magenta)"),
     ];
     let mut differ = 0;
     for (name, want, text) in WANT {
         let have = got.get(*name).copied();
         let same = have == Some(*want);
         differ += !same as u32;
-        let have = have.map(|v| if name.ends_with("-error") && v > 0 { format!("{v:#x}") } else { v.to_string() }).unwrap_or("nothing".into());
+        let have = have.map(|v| if (name.ends_with("-error") && v > 0) || name.ends_with("-colour") { format!("{v:#x}") } else { v.to_string() }).unwrap_or("nothing".into());
         match (as_unit, same) {
             (true, true) => println!("PASS {text}"),
             (true, false) => println!("FAIL {text}: got {have}"),
@@ -494,12 +514,13 @@ pub fn tone_heard(dump: &[u8]) -> (usize, usize, usize) {
 
 /// The sound test: test/tone's program plays two seconds on the music output of a unit with four processors, and
 /// what the machine took from the driver must be the program's samples, in order, in two seconds. About 100 s.
-pub fn tone(mut set: Settings, keep: &Path, wait: u64) -> Res<bool> {
+pub fn tone(mut set: Settings, keep: &Path, wait: u64, one: bool) -> Res<bool> {
     let exe = conf::root().join("test/tone/build/tone.exe");
     if !exe.exists() {
         return err(format!("no {} (test/tone/build.sh makes it; it needs clang, lld and the kit's SDK)", exe.display()));
     }
-    set.processors = 4; // with one, a busy unit lets the program wait longer than the 43 ms it has queued
+    // with one processor a busy unit lets the program wait longer than the 43 ms it has queued (`ihu tone one` shows it)
+    set.processors = if one { 1 } else { 4 };
     let prefix = keep.join("tone");
     let dump = keep.join("tone-ch0.s16");
     std::fs::create_dir_all(keep).map_err(|e| e.to_string())?;

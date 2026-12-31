@@ -34,7 +34,7 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
-| graphics (`machine/ihu_gl.h`, `ihu_gles.h`) | `./ihu limits` | 18 PASS |
+| graphics (`machine/ihu_gl.h`, `ihu_gles.h`) | `./ihu limits` | 20 PASS |
 | the vehicle processor's stand-in | `./ihu off` on a running unit | 8 PASS |
 | network, modem stand-in | `./ihu wifi` | PASS, 3 min |
 | speed | `./ihu bench` | about 30 s to the home screen after `pgo.sh` (Linux; a Mac: 33 s); without it 35 s (Linux), about 45 s (a Mac) |

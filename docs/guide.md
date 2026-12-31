@@ -39,7 +39,7 @@ disk the tool makes. A disk made before they were there gets them with `./ihu es
 ./ihu run 600 --smp 4          # four processors: no faster at the start, but sound without gaps
 ./ihu run 600 --keep my-unit   # a unit that remembers: its own eMMC copy, hard disk and flash in that folder
 ./ihu run 600 -o /tmp/a        # logs and sockets elsewhere: two units at once need two folders
-./ihu stop                     # pulls the plug
+./ihu stop                     # ends it. A unit that remembers (--keep) is switched off in order first; stop now: the plug pulled
 ./ihu off                      # switches it off as the car does: it saves and ends in order, about 20 s; 8 PASS lines
 ```
 
@@ -110,7 +110,7 @@ The unit has a SATA disk beside its eMMC; installed apps live on it (`\HDD3\Qt\0
 file: by default `hdd.img`, made by the tool with the nine FAT32 partitions the unit mounts as `\HDD` to `\HDD9`.
 
 ```sh
-./ihu disk                     # which file, its partitions, the apps on it
+./ihu disk                     # which file, its partitions, the apps on it (--disk FILE: a look at another file)
 ./ihu disk new [FILE]          # a new empty one; with FILE it becomes the unit's disk
 ./ihu disk attach FILE         # a dump of a real unit's disk: never written, the unit's writes are forgotten
 ./ihu disk attach FILE --copy  # a working copy of it in disks/, which may be written
@@ -244,7 +244,7 @@ magenta does not draw its whole picture every frame.
 ```sh
 ./ihu try APP                  # prints what the unit's graphics would refuse, and fails on it
 ./ihu try APP --pc-limits      # with the PC's limits instead, to compare (setting unit_limits = false)
-./ihu limits                   # a test program asks and tries the limits in the unit: 18 PASS lines
+./ihu limits                   # a test program asks and tries the limits in the unit: 20 PASS lines
 ```
 
 What is still the PC's: `notes/gles-gaps.md`. The frame rate is the display's rhythm here as in a car (Booboink: 58 fps in both, the car by the owner's word), but an app too heavy for the unit's chip still draws in time on the PC.
@@ -255,6 +255,7 @@ What is still the PC's: `notes/gles-gaps.md`. The frame rate is the display's rh
 ./ihu run 300 --sound on       # what the unit plays, on this PC (PipeWire; CoreAudio on a Mac)
 ./ihu run 300 --sound f.wav    # into a file
 ./ihu tone                     # a test program plays 2 s in the unit; what came out is compared: 4 PASS lines
+./ihu tone one                 # the same with one processor: it shows the gaps (70 to 240 ms of silence in the 2 s)
 ```
 
 Only the music output is modelled. An app that asks the car for the sound first (as on a car) is given it.

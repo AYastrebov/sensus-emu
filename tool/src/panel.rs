@@ -575,7 +575,7 @@ fn fit(ui: &Panel) {
     ui.window().set_size(slint::LogicalSize::new(w, h));
 }
 
-pub fn run(set: Settings, compact: bool) -> Res<()> {
+pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
     let ui = Panel::new().map_err(|e| e.to_string())?;
     ui.set_compact(compact);
     fit(&ui);
@@ -589,7 +589,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
     }
     fill(&ui, &set);
     let state = Rc::new(RefCell::new(State {
-        out: conf::root().join("out"),
+        out,
         unit: None,
         log: LogWatch::default(),
         text: Arc::new(Mutex::new(String::new())),
@@ -687,7 +687,7 @@ pub fn run(set: Settings, compact: bool) -> Res<()> {
             // The panel's car starts standing, as its slider says: a speed in ihu.toml is for `ihu run`.
             // Taken a moment early, so that nothing this run writes is older than its start.
             let started = SystemTime::now() - Duration::from_millis(10);
-            match ihu().args(["run", "--speed", "0"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn_ours() {
+            match ihu().args(["run", "--speed", "0", "-o"]).arg(&st.out).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn_ours() {
                 Ok(mut child) => {
                     for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)].into_iter().flatten() {
                         let t = text.clone();

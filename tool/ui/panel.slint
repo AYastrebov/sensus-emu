@@ -850,7 +850,7 @@ export component Panel inherits Window {
                     note: root.running ? "used at the next start" : "";
                     Row {
                         label: "Processors";
-                        hint: "The unit has four. With four its start is no faster and its clock runs a tenth slow; sound has no gaps.";
+                        hint: "The unit has four. With four its start is no faster, but sound has no gaps; with one it has.";
                         HorizontalLayout {
                             spacing: 6px;
                             Chip { text: "1"; on: root.processors-index == 0; clicked => { root.processors-index = 0; root.changed(); } }

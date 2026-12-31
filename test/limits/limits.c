@@ -1,7 +1,12 @@
 /* limits.exe : asks the unit's OpenGL ES for its limits and tries what the unit's chip refuses, in a context of
  * its own without a window. What it got goes to limits.txt beside it, one "name value" a line. On a unit (and in
  * the emulator with its limits on) the refusals are errors; on a PC's wider OpenGL they would pass, and an app
- * that needs them would fail in a car only. `ihu limits` runs it. Build: ./build.sh */
+ * that needs them would fail in a car only. `ihu limits` runs it. Build: ./build.sh
+ *
+ * With the word "wipe" after its name it also draws into a window surface, swaps and reads the back buffer: the
+ * unit keeps nothing there after a swap, and the emulator wipes it to magenta to show that. FOR THE EMULATOR ONLY:
+ * the window it names is four numbers of its own (width, height, two buffers), which is what the emulator reads
+ * of a window; a real unit's libraries expect a window of the unit's window system there. */
 #include <ihu/ihu.h>
 
 static HANDLE logfile;
@@ -60,6 +65,12 @@ int ihu_main(void)
   void (*shaderSource)(unsigned, int, const char **, const int *) = GetProcAddressW(g, L"glShaderSource");
   void (*compileShader)(unsigned) = GetProcAddressW(g, L"glCompileShader");
   void (*getShader)(unsigned, unsigned, int *) = GetProcAddressW(g, L"glGetShaderiv");
+  void *(*windowSurface)(void *, void *, void *, const int *) = GetProcAddressW(e, L"eglCreateWindowSurface");
+  int (*swap)(void *, void *) = GetProcAddressW(e, L"eglSwapBuffers");
+  /* the unit's libraries take floats in the integer registers: their bits are passed as numbers */
+  void (*clearColor)(unsigned, unsigned, unsigned, unsigned) = GetProcAddressW(g, L"glClearColor");
+  void (*clear)(unsigned) = GetProcAddressW(g, L"glClear");
+  void (*readPixels)(int, int, int, int, unsigned, unsigned, void *) = GetProcAddressW(g, L"glReadPixels");
   if (!getDisplay || !initialize || !choose || !pbuffer || !bindApi || !context || !current || !eglError || !getInt || !getString || !getError || !genTextures || !bindTexture ||
       !texImage || !compressed || !texParameteri || !genRenderbuffers || !bindRenderbuffer || !storage || !createShader || !shaderSource || !compileShader || !getShader) {
     put("a function is missing in the unit's libraries"); end(); return 2;
@@ -105,6 +116,23 @@ int ihu_main(void)
   unsigned a = createShader(0x8b30), b = createShader(0x8b30);
   shaderSource(a, 1, &v300, 0); compileShader(a); v = 0; getShader(a, 0x8b81, &v); say("glsl-300-compiles", v);
   shaderSource(b, 1, &v310, 0); compileShader(b); v = 0; getShader(b, 0x8b81, &v); say("glsl-310-compiles", v);
+  int wipe = 0;
+  for (const wchar_t *w = ihu_cmdline; w && *w; w++) wipe |= w[0] == L'w' && w[1] == L'i' && w[2] == L'p' && w[3] == L'e';
+  if (wipe && windowSurface && swap && clearColor && clear && readPixels) {
+    static unsigned shown[2][64 * 64];
+    static unsigned window[4];
+    unsigned char px[4] = { 1, 2, 3, 4 };
+    window[0] = 64; window[1] = 64; window[2] = (unsigned)shown[0]; window[3] = (unsigned)shown[1];
+    void *ws = windowSurface(dpy, cfg, window, 0);
+    if (ws && current(dpy, ws, ws, ctx)) {
+      clearColor(0, 0x3f800000, 0, 0x3f800000); clear(0x4000);
+      readPixels(8, 8, 1, 1, RGBA, UBYTE, px); say("before-swap-colour", px[0] << 16 | px[1] << 8 | px[2]);
+      swap(dpy, ws);
+      px[0] = 1; px[1] = 2; px[2] = 3;
+      readPixels(8, 8, 1, 1, RGBA, UBYTE, px); say("after-swap-colour", px[0] << 16 | px[1] << 8 | px[2]);
+      current(dpy, surface, surface, ctx);
+    } else say("no-window-surface", eglError());
+  }
   put("done"); end();
   current(dpy, 0, 0, 0);
   return 0;

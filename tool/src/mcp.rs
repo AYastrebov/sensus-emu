@@ -57,7 +57,7 @@ const METHODS: &[(&str, bool, &str, &str)] = &[
 ];
 
 fn out() -> PathBuf {
-    conf::root().join("out")
+    conf::run_folder()
 }
 
 fn alive(out: &Path) -> bool {

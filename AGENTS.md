@@ -16,7 +16,8 @@ display. This repository is public and holds no firmware.
   shares no code with `tool/`.
 - **Stop only what you started**, by pid or `./ihu stop -o YOUR_FOLDER`. Use `-o DIR` for a unit of your own, so the
   user's unit in `out/` is left alone.
-- **Put `ihu.toml` back** byte for byte after a test that changes it (the panel writes it): copy it first.
+- **Leave `ihu.toml` as it is** in a test: the panel writes it. Run the panel with `IHU_SETTINGS=COPY` (another
+  settings file) and `-o DIR`; `ihu mcp -o DIR` and `IHU_OUT=DIR` do the same for the server and for any command.
 
 ## Commands
 
