@@ -139,6 +139,7 @@ Each note is the reading of the unit's code for one link, with what a run confir
 |---|---|
 | `subcpu-link.md`, `subcpu-start.md`, `subcpu-messages.md`, `subcpu-car-state.md`, `subcpu-repeats.md` | the vehicle processor: framing, the start chain, speed and gear, night/mode/doors/tyres, requests the unit repeats |
 | `car-values.md`, `shutdown.md` | what a driven car counts (odometer, low fuel, the trip computer's counters) and what it does not send (fuel level, outside temperature); the shutdown the car orders, step by step |
+| `start-race.md` | why a start sometimes hangs: HMIManager waits for a one-shot signal of Startup and can miss it; how close it is with one processor and with four |
 | `ihu32-messages.md` | another author's list of 224 vehicle-processor messages from a car, compared with ours |
 | `lvs-link.md` | the centre display's serial link (touch) |
 | `vcm-link.md`, `vcm-route.md` | the modem: message layout, position, Wi-Fi; how the unit gets its default route |

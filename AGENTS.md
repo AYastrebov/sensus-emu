@@ -24,7 +24,7 @@ display. This repository is public and holds no firmware.
 ```sh
 ./ihu help                          # every command and flag
 ./ihu doctor                        # what is missing
-./ihu check                         # after a change to machine/ or tool/: 56 PASS lines, 2 min; also --smp 4
+./ihu check                         # after a change to machine/ or tool/: 56 PASS lines, 2 min; also --smp 1 (four processors are the default)
 (cd tool && cargo test --release)   # 92 passed;  (cd dim && cargo test --release): 11 passed
 ninja -C build qemu-system-arm      # after an edit in machine/ (the files are linked into qemu-src)
 ./ihu try APP 300 [-o DIR]          # sideload an app and open it; its log lines follow

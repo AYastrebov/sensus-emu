@@ -132,7 +132,8 @@ ihu.toml, beside the tool folder; written by `ihu panel`, or by hand:
   unit = \"\"             which imported dump to start (ihu units); empty: the only one.
   disk = \"\"             another hard disk file than hdd.img (ihu disk attach, ihu disk new).
   disk_is_dump = false  that file is a dump of a real disk: no tool of ours writes it.
-  processors = 1        1 or 4. Four is the unit's own number; the start is no faster and its clock runs a tenth slow.
+  processors = 4        4 or 1. Four is the unit's own number. With one a start can hang when the PC is busy (the tool
+                        then starts it once more) and sound has gaps; it needs less of the PC.
   window = false        the unit's screen in a window of QEMU's, the mouse as one finger.
   sound = \"off\"         what the unit plays: on this PC's sound (\"on\"), into a .wav file (its path), or nowhere.
   network = \"vcm\"       vcm: our stand-in for the car's modem; closed. closed: QEMU's network, also closed.
@@ -280,7 +281,7 @@ fn command_run(command: &str, a: Args, loaded: Res<Settings>) -> Res<i32> {
             let mut r = qemu::Run::new(a.set.clone());
             r.out = out("out");
             if a.set.sound != "off" && a.set.processors == 1 {
-                eprintln!("ihu: sound with one processor has gaps (measured: 70 to 240 ms of silence in two seconds); --smp 4 has none");
+                eprintln!("ihu: sound with one processor has gaps (measured: 70 to 240 ms of silence in two seconds); four have none");
             }
             if let Some(s) = a.rest.first() {
                 r.seconds = s.parse().map_err(|_| "run takes a number of seconds")?;

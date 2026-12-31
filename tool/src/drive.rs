@@ -6,7 +6,7 @@
 //! It does not move before the machine is up (`Drive::go`), so a speed given at the start is not driven while
 //! there is no unit to hear of it.
 //!
-//! Time here is this PC's. The unit's own clock runs slower (a tenth with four processors, more with much
+//! Time here is this PC's. The unit's own clock runs slower (2 to 5% as measured, more with much
 //! logging), so speed times the unit's time is less than the way the car has gone. The position and the time of
 //! the modem's messages agree with each other; nothing is done about the rest.
 //!

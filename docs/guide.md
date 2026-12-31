@@ -36,7 +36,7 @@ disk the tool makes. A disk made before they were there gets them with `./ihu es
 ```sh
 ./ihu run 600                  # 600 s; logs in out/. Ends with a line of health; status 1 if the start failed
 ./ihu run 600 --window         # the screen in QEMU's window; the mouse is one finger
-./ihu run 600 --smp 4          # four processors: no faster at the start, but sound without gaps
+./ihu run 600 --smp 1          # one processor (four is the default): less of the PC, but sound has gaps and a start can hang on a busy PC
 ./ihu run 600 --keep my-unit   # a unit that remembers: its own eMMC copy, hard disk and flash in that folder
 ./ihu run 600 -o /tmp/a        # logs and sockets elsewhere: two units at once need two folders
 ./ihu stop                     # ends it. A unit that remembers (--keep) is switched off in order first; stop now: the plug pulled
@@ -89,7 +89,7 @@ An app is named by its package folder (the one with `ManifestFile.ini`), its pro
 or a `.zip`.
 
 ```sh
-./ihu try APP [SECONDS] [--window] [--smp 4]   # a fresh disk with only this app, a unit, a tap on its tile; then the app's log lines
+./ihu try APP [SECONDS] [--window] [--smp 1]   # a fresh disk with only this app, a unit, a tap on its tile; then the app's log lines
 ./ihu install APP                              # onto the standing disk, beside the others; not while a unit runs on it
 ./ihu apps;  ./ihu remove 0xB6                 # what is on the disk; take one off, by PackageID or name
 ```
@@ -297,7 +297,7 @@ A file that cannot be read, an unknown key, or a value the unit cannot have is a
 
 | What you see | Look at |
 |---|---|
-| `the unit stopped in the middle of its start (its log went quiet)` | the rare start that ends in the unit's own debugger; the cause is not known. Nothing to do: the tool starts it once more by itself (`ihu run` leaves it: `./ihu stop`, then again). That run's logs are in `stalls/DATE_TIME-stalled/`: they are the evidence, keep them |
+| `the unit stopped in the middle of its start (its log went quiet)` | the rare start in which HMIManager misses Startup's signal (`notes/start-race.md`); with four processors (the default) it was not seen; with one (`--smp 1`) a busy PC brings it. Nothing to do: the tool starts it once more by itself (`ihu run` leaves it: `./ihu stop`, then again). That run's logs are in `stalls/DATE_TIME-stalled/`: they are the evidence, keep them |
 | A command refuses to start | `./ihu doctor`; the message names the missing file or the lock ("in use": another unit has that folder or disk) |
 | Black screen | wait 35 s; then the last lines of `./ihu log`, and `out/io.txt` for "ihu-gl" warnings |
 | The start "did not finish" | `./ihu check`: the first FAIL line is the place; `./ihu log Exception` |

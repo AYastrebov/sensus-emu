@@ -146,7 +146,9 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             unit: String::new(),
-            processors: 1,
+            // four, as the unit has: with one, HMIManager is ready only about 85 ms before Startup's one-shot signal
+            // and a busy PC makes the start hang (notes/start-race.md); sound has gaps with one, too
+            processors: 4,
             window: false,
             sound: "off".into(),
             network: "vcm".into(),
@@ -202,7 +204,7 @@ impl Settings {
             return err("fuel_use: 0 to 50 l/100 km");
         }
         if self.processors != 1 && self.processors != 4 {
-            return err(format!("processors = {}: the unit has 1 (the default here) or 4", self.processors));
+            return err(format!("processors = {}: the unit has 4 (the default here), or 1", self.processors));
         }
         if !(-90.0..=90.0).contains(&self.latitude) || !(-180.0..=180.0).contains(&self.longitude) {
             return err(format!("position {}, {}: latitude is -90 to 90, longitude -180 to 180", self.latitude, self.longitude));
@@ -334,8 +336,9 @@ mod tests {
     #[test]
     fn settings_are_checked() {
         assert_eq!(Settings::parse("").unwrap(), Settings::default());
-        assert_eq!(Settings::parse("processors = 4\nnetwork = \"none\"").unwrap().processors, 4);
-        assert!(Settings::parse("processors = 3").unwrap_err().contains("1 (the default here) or 4"));
+        assert_eq!(Settings::parse("processors = 1\nnetwork = \"none\"").unwrap().processors, 1);
+        assert_eq!(Settings::default().processors, 4);
+        assert!(Settings::parse("processors = 3").unwrap_err().contains("4 (the default here), or 1"));
         assert!(Settings::parse("netwrok = \"open\"").unwrap_err().contains("unknown field"));
         assert!(Settings::parse("latitude = 123.0").is_err());
         assert!(Settings::default().validate().is_ok());
