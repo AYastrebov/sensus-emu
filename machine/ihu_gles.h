@@ -21,8 +21,9 @@
  * for it; a call that asks for more gets an OpenGL error, as do the exports
  * that have no function here (h_unhandled).
  */
-#ifdef __APPLE__
-/* macOS has no OpenGL ES; ANGLE draws it through Metal (machine/angle.sh) */
+#if defined(__APPLE__) || defined(_WIN32)
+/* neither has OpenGL ES; ANGLE draws it through Metal or Direct3D 11
+ * (machine/angle.sh) */
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -391,20 +392,28 @@ static bool host_init(void)
     EGLint n = 0;
     const char *how = getenv("IHU_EGL");
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
     /*
-     * ANGLE, asked for by name to draw through Metal: its own choice may be
-     * the system's old OpenGL. IHU_EGL=default leaves the choice to it.
+     * ANGLE, asked for by name to draw through Metal or Direct3D 11: its own
+     * choice may be the system's old OpenGL. IHU_EGL=default leaves the choice to it.
      */
     if (!(how && !strcmp(how, "default"))) {
-        static const EGLAttrib metal[] = {
+        static const EGLAttrib by[] = {
             0x3203 /* EGL_PLATFORM_ANGLE_TYPE_ANGLE */,
+#ifdef _WIN32
+            0x3208 /* EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE */, EGL_NONE
+#else
             0x3489 /* EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE */, EGL_NONE
+#endif
         };
 
         host.dpy = eglGetPlatformDisplay(0x3202 /* EGL_PLATFORM_ANGLE_ANGLE */,
-                                         (void *)EGL_DEFAULT_DISPLAY, metal);
+                                         (void *)EGL_DEFAULT_DISPLAY, by);
+#ifdef _WIN32
+        how = "ANGLE, Direct3D 11";
+#else
         how = "ANGLE, Metal";
+#endif
     } else {
         host.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         how = "default";

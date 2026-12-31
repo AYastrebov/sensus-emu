@@ -1324,7 +1324,7 @@ mod tests {
                 break;
             }
         }
-        assert!(v.dropped.get() >= 3, "the queue never filled");
+        assert!(v.dropped.get() >= 3 || !crate::sys::TELLS_LOSS, "the queue never filled");
         assert!(t.elapsed() < Duration::from_secs(5));
         drop(q);
         let _ = std::fs::remove_dir_all(&dir);

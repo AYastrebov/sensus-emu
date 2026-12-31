@@ -15,5 +15,5 @@ not affiliated with or endorsed by Volvo Cars. It is for testing your own apps o
 | A list of vehicle-processor messages compared in `notes/ihu32-messages.md` | [Enzo-Amorim/sensus-apps](https://github.com/Enzo-Amorim/sensus-apps), `docs/ihu32-messages.csv` | MIT |
 | The shape of the MCP server (two tools that take code) | Cloudflare's "code mode" | an idea, no code |
 | The carrier package's icons and manifest (`console/carrier`) | [AYastrebov/sensus-stopwatch](https://github.com/AYastrebov/sensus-stopwatch) | MIT, the same author |
-| On a Mac: OpenGL ES through Metal | [ANGLE](https://chromium.googlesource.com/angle/angle), as built by Chromium, out of an [Electron](https://github.com/electron/electron) release; headers of the [Khronos](https://github.com/KhronosGroup) registries | BSD-3-Clause, MIT; Apache-2.0 and MIT; not included, fetched by `machine/angle.sh` |
+| On a Mac and on Windows: OpenGL ES through Metal or Direct3D 11 | [ANGLE](https://chromium.googlesource.com/angle/angle), as built by Chromium, out of an [Electron](https://github.com/electron/electron) release; headers of the [Khronos](https://github.com/KhronosGroup) registries | BSD-3-Clause, MIT; Apache-2.0 and MIT; not included, fetched by `machine/angle.sh` |
 | Rust crates | `tool/Cargo.lock`, `dim/Cargo.lock` | each its own; Slint is used under GPL-3.0 |

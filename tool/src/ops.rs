@@ -709,9 +709,9 @@ pub fn doctor() -> u32 {
         std::fs::read_dir(dir).into_iter().flatten().flatten().filter(source).filter_map(|e| e.metadata().ok()?.modified().ok()).max()
     };
     let qemu = conf::qemu();
-    line(qemu.exists(), "the machine is built (build/qemu-system-arm)", "machine/setup.sh, then ninja -C build qemu-system-arm");
+    line(qemu.exists(), "the machine is built (build/qemu-system-arm)", &format!("machine/setup.sh, then {}", crate::sys::NINJA));
     let built = std::fs::metadata(&qemu).and_then(|m| m.modified()).ok();
-    line(built.is_some() && built >= newest(&root.join("machine")), "the build is not older than machine/", "ninja -C build qemu-system-arm");
+    line(built.is_some() && built >= newest(&root.join("machine")), "the build is not older than machine/", crate::sys::NINJA);
     // the unit: the user's own dump, imported
     let set = Settings::load();
     let units = crate::unit::list();
@@ -730,7 +730,7 @@ pub fn doctor() -> u32 {
     }
     line(conf::libs().is_some(), "the two libraries apps need (Qt5Cored.dll, msvcr90d.dll in libs/)", "put them into libs/, then `ihu essential` for a disk made before; without them no sideloaded app can talk to the launcher");
     for tool in ["mformat", "mcopy", "mtype"] {
-        let there = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(tool).exists())).unwrap_or(false);
+        let there = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)).exists())).unwrap_or(false);
         line(there, &format!("{tool} for the hard disk file"), "install mtools");
     }
     // no fault: the default disk is made at the first start, and a unit with another disk does not need it

@@ -203,7 +203,7 @@ fn method(run: &mut Run, name: &str, args: &[Value]) -> Res<Value> {
             let dir = o.join("mcp");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let png = dir.join(format!("display-{:04}.png", std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0)));
-            let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+            let mut c = std::process::Command::new(crate::sys::dim_program(&conf::root()));
             c.arg("render").arg(&png).arg("--board").arg("last").arg("-o").arg(&o);
             if let Some(t) = menu {
                 c.arg("--menu").arg(t.to_string());

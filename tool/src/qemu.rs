@@ -118,7 +118,7 @@ impl Machine {
             return err("seconds = 0: the unit would not run");
         }
         if !conf::qemu().exists() {
-            return err(format!("no {} (machine/setup.sh, then ninja -C build qemu-system-arm)", conf::qemu().display()));
+            return err(format!("no {} (machine/setup.sh, then {})", conf::qemu().display(), crate::sys::NINJA));
         }
         conf::log_folder(o)?;
         // one machine per folder: a second one would take the first one's sockets and mix its logs into them

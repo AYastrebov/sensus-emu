@@ -13,7 +13,7 @@
  * nothing before the power packet (05 20 .. 01 00).
  */
 #include "hw/usb/usb.h"
-#include "../usb/desc.h"
+#include "hw/usb/desc.h"
 #include "qemu/main-loop.h"
 #ifdef CONFIG_LINUX
 #include <linux/input.h>

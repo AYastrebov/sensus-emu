@@ -40,9 +40,11 @@ if [ "$(uname)" = Darwin ]; then
   echo "done: ./ihu bench shows the gain"
   exit 0
 fi
+# the program has another name on Windows
+case "$(uname -s)" in MINGW*|MSYS*|UCRT*) E=.exe ;; *) E= ;; esac
 find . -name '*.gcda' -delete
 ./pyvenv/bin/meson configure -Db_pgo=generate
-ninja qemu-system-arm
+ninja qemu-system-arm$E
 cd "$D"
 # the lessons: a start with one processor, then one with four that runs on for a while. The measuring build is
 # four times slower, so bench gives up before the start is over: that is expected.
@@ -50,5 +52,5 @@ cd "$D"
 ./ihu run 240 --smp 4 -o out/pgo > /dev/null 2>&1 || true
 cd "$B"
 ./pyvenv/bin/meson configure -Db_pgo=use
-ninja qemu-system-arm
+ninja qemu-system-arm$E
 echo "done: ./ihu bench shows the gain"

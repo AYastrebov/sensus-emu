@@ -1,113 +1,91 @@
 # Windows
 
-**Not ported. Nothing here was run on Windows.** This page is the plan, made on Linux on 2026-12-30 from a reading
-of the code and one check that could be made here: a type-check of the Rust code for Windows, which the tool
-passes since 2026-12-31. The macOS port went
-the same way (`macos.md`); what was learned there is used below.
+It runs on Windows itself, drawn by the PC's GPU through Direct3D 11. Run on 2026-12-31 on one PC: Windows 11 Pro (build
+26300), Intel Core i5-14600K, 32 GB, AMD Radeon RX 9060 XT; MSYS2's GCC 16.2, Rust 1.99.1 (MSVC). WSL 2 was not tried and is
+not needed.
 
-## Two ways
+## Set up
 
-| Way | What it is | State |
+Needs about 12 GB free: the dump (7 GB), MSYS2 with its packages (2 GB), QEMU's source and build.
+
+1. **MSYS2**: `winget install MSYS2.MSYS2`. It goes to `C:\msys64`; for another place set `IHU_MSYS2` to it.
+2. **Its packages**, in the "MSYS2 UCRT64" shell:
+
+   ```sh
+   P=mingw-w64-ucrt-x86_64
+   pacman -Syu        # again if it closes the shell
+   pacman -S --needed git patch diffutils make flex bison unzip $P-gcc $P-pkgconf $P-meson $P-ninja $P-python \
+     $P-glib2 $P-pixman $P-libslirp $P-gtk3 $P-dtc $P-mtools $P-imagemagick
+   ```
+3. **Rust** from [rustup.rs](https://rustup.rs), 1.95 or newer, with the Visual Studio build tools it asks for.
+4. **The source**, with `git config --global core.autocrlf false` or not: `.gitattributes` keeps the line ends.
+
+   ```sh
+   git clone https://github.com/AYastrebov/sensus-emu.git && cd sensus-emu
+   git clone -c core.autocrlf=false --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+   ```
+5. **The machine**, in the UCRT64 shell: `machine/setup.sh && ninja -C build qemu-system-arm.exe`. **With `.exe`**: ninja knows
+   no other name for it here. The script patches QEMU, puts ANGLE into `angle/` (152 MB download) and runs configure.
+6. **The rest from PowerShell or cmd**: `.\ihu` and `.\ihu-dim` are `ihu.cmd` and `ihu-dim.cmd`, which build the programs when
+   needed (the first time about three minutes).
+
+   ```powershell
+   .\ihu import C:\path\to\emmc-dump
+   .\ihu doctor
+   .\ihu check
+   .\ihu panel
+   ```
+7. **Faster**, if you like: `machine/pgo.sh` in the UCRT64 shell, with `cargo` on its path (`PATH=$PATH:/c/Users/YOU/.cargo/bin`).
+
+| When this happens | Do this |
+|---|---|
+| `ninja: error: unknown target 'qemu-system-arm'` | add `.exe` |
+| `error while loading shared libraries` from `build/qemu-system-arm.exe` | it was started by hand outside the UCRT64 shell. `ihu` puts MSYS2's folders on its own path |
+| `IHU_HDD: cannot map ...` | the disk's private copy counts as a whole (8 GB for each running unit) against memory and page file: end another unit, or let Windows manage the page file |
+
+## How it differs from Linux
+
+| What | On Windows | Where |
 |---|---|---|
-| **A. WSL 2** | the Linux build as it is, inside Windows 11's Linux subsystem, with its window support (WSLg) | not tried. Nothing to port; the open question is whether WSL's graphics give an OpenGL ES 3 context without a window (Mesa's "surfaceless" display), which the machine asks for. `IHU_EGL=default` is the other way in |
-| **B. Native** | QEMU, the machine and the tool built for Windows itself, in MSYS2 | the work this page is about |
+| Graphics | ANGLE as on a Mac, here over Direct3D 11, asked for by name; `IHU_EGL=default` leaves the choice to it. The same Electron release, checked by SHA-256 | `machine/ihu_gles.h`, `machine/angle.sh` |
+| Our files in QEMU's tree | links need a right that few have, and MSYS2 would copy: one line there includes `machine/ihu_h2.c` from here | `machine/setup.sh` |
+| QEMU's data files | configure makes links to them; a patch copies them | `machine/qemu-win-links.patch` |
+| Files in memory | file mappings for `mmap` | `machine/ihu_map.h`, `sys::Shared` |
+| The lines to QEMU | ports of 127.0.0.1, their numbers in the files that are sockets on Unix | `tool/src/sys.rs` |
+| Asking a program to end | there is no SIGTERM: the machine and `ihu` each wait for an event `Local\ihu-end-PID` | `ihu_end_init` in `machine/ihu_h2.c`, `sys::ask_to_end` |
+| Ending with the tool | a job object that ends what is in it when we are gone | `sys::guard` |
+| File locks | hold everybody there, QEMU too: ours lies on one byte far behind the file's end | `sys::lock` |
+| Disk files | are made sparse by asking for it | `sys::sparse` |
+| mtools | refuses an offset near 4 GB in bytes (so it gets sectors) and takes a target `C:\...` for a drive of its own (so it is started in the target folder) | `sys::mtools_at`, `usb::save` |
+| Programs of MSYS2 | its `ucrt64\bin` goes to the front of the tool's own path, `usr\bin` to the end | `sys::prepare` |
 
-Way A is worth an hour first: it gives a working emulator on that PC to compare against while B is made.
+## What was run
 
-## What stands in the way of B (**read**, and one type-check)
+| What | Result |
+|---|---|
+| `ihu import` | image C built 2024-02-19, 407 modules |
+| `ihu check`, and with `--smp 1` | 56 PASS each |
+| `ihu bench` | `WinMain End` after 41.2 and 41.9 s with `machine/pgo.sh` (about 20 min here), 44.6 s before it |
+| `cargo test --release` | `tool/`: 94 passed, 1 ignored; `dim/`: 11 passed |
+| a unit that remembers (`--keep`), started twice; `ihu off` on it | both starts complete; 8 PASS |
+| `ihu wifi` | PASS |
+| a USB stick from a folder, out, `ihu usb save` | mounted, its files read back |
+| `ihu` killed by `taskkill /F` | its machine was gone within a second |
+| `ihu` asked to end by its event | status 130, the run's files tidied |
+| `ihu run --window` | the picture is right |
+| `ihu panel` | Start, the live screen, "Apps view"; closing it ended its machine. The clicks were made by a program |
+| the three file choosers | open, and close without a choice |
+| `ihu mcp` | answers `initialize` and `tools/list` |
+| `ihu-dim import`, `render` | the display's own look |
 
-### The tool (`tool/`): it compiles, and was never run
+`IHU_GL=off`, step 6 of the old plan, cannot reach `WinMain End` on any system: without graphics the start stops early.
 
-`cargo check --release --target x86_64-pc-windows-gnu --no-default-features` passes with no error, on Linux, Rust
-1.97 (2026-12-31; it had 37 errors in five files the day before). The display crate (`dim/`) passes it too. Without
-the default features means: without the panel and the MCP server, whose C parts need a Windows compiler.
+## Open
 
-Everything system-specific is in `tool/src/sys.rs`, each Windows branch beside its Unix one. **No Windows branch
-was ever run.** What they do:
-
-| What | On Unix | The Windows branch |
-|---|---|---|
-| The lines to QEMU: its monitor, its control lines (`qmp.sock`, `finger.sock`), the internet gate | sockets with a file's name, as streams | a port of 127.0.0.1 each (`tcp:127.0.0.1:PORT,server,nowait`). The tool takes a free port and writes its number into the file that is the socket on Unix, so that every other command finds the line by the same name |
-| The network link between the machine and the modem's stand-in | sockets with a file's name, as single messages (`-netdev dgram`) | UDP on 127.0.0.1, the two ports in the two files (`local.type=inet,...`) |
-| File locks | `File::try_lock` of Rust's library, on every system | the same |
-| Asking a program to end, ending it, "is it there" | signals | `taskkill`, `tasklist` |
-| A program's command line | `/proc`, `ps` | PowerShell (`Get-CimInstance Win32_Process`) |
-| A copy's write permission | file modes | the read-only flag |
-
-**Not done on Windows** (the branch compiles and does nothing, or less):
-
-| What | Effect | A way |
-|---|---|---|
-| "The machine ends when we end" (`guard`) | a killed `ihu` leaves its QEMU running | a job object with "kill on close" |
-| Ctrl-C (`note_signals`) | the tool ends at once; the run's files stay, the machine too (see above) | `SetConsoleCtrlHandler`, or the crate `ctrlc` |
-| The unit's screen in the panel (`Shared`: a file both programs map) | the panel shows no live screen | `CreateFileMapping`, and the same in `machine/ihu_du.h` |
-| Waiting on two lines at once (`wait_either`) | a 2 ms sleep instead: filtered internet works with more idle load | `WSAPoll` |
-| This PC's time zone (`utc_offset`) | screenshot names in UTC | |
-| File choosers | none: the path is typed | PowerShell's dialog, or the crate `rfd` |
-
-Unix all the same, outside the Rust code:
-
-- **The launchers** `ihu` and `ihu-dim` are `sh` scripts. In MSYS2's shell they run; for `cmd` or PowerShell an
-  `ihu.cmd` is needed.
-- **Outside programs**: `mtools` (`mformat`, `mcopy`, `mdir`, ...), `magick`, `unzip`, `7z`. `./ihu doctor` names
-  what is missing. `passt` does not exist for Windows: filtered internet then goes through a second QEMU, as on a
-  Mac.
-- **Paths**: the tool hands paths to QEMU inside option strings, where a comma is doubled; a `\` and a drive
-  letter's `:` were never in one.
-- **Line ends**: with `core.autocrlf` on, git gives the shell scripts and patches `\r\n`, and they fail. Clone with
-  `git config --global core.autocrlf false`, or add a `.gitattributes` with `* text=auto eol=lf` (it must
-  come from the Linux PC's export to stay).
-
-### The machine (`machine/`, C inside QEMU)
-
-QEMU itself is built for Windows by its own project, in MSYS2 (the UCRT64 environment), with meson and ninja as
-here. What is ours:
-
-| What | Where | For Windows |
-|---|---|---|
-| `machine/setup.sh`: patches QEMU and runs `configure`; branches by `uname -s` (`Darwin`, else Linux) | `setup.sh` | a third branch for `MINGW*`/`MSYS*`: the display (`sdl` or `gtk`), the sound backend (`dsound` or `sdl`), no `-Wl` options of ELF |
-| `mmap` of files: the hard disk, the serial flash, the second display's picture | `ihu_sata.h`, `ihu_h2.c` (the NOR), `ihu_du.h` | QEMU's own helpers or glib's (`g_mapped_file_new`), or a view by `CreateFileMapping`; `open`/`ftruncate` have MinGW forms |
-| The real game pad (`/dev/input`, `sys/ioctl.h`) | `ihu_pad.h` | already behind a Linux check; stays off |
-| OpenGL ES: EGL through `libepoxy` | `ihu_gles.h` | **ANGLE**, as on the Mac, there over Direct3D 11. The Mac's way is in the code (`machine/angle.sh` fetches ANGLE, `IHU_EGL=default` picks the display); what Windows needs is where its `libEGL.dll` and `libGLESv2.dll` come from (MSYS2 has a package of ANGLE; a Chromium or Electron download has them too) and that `libepoxy` finds them |
-| Timers, files by `fopen`, environment | everywhere | portable as they are |
-
-The seven patches to QEMU (`machine/*.patch`) touch no system-specific file except the Cocoa one, which is the
-Mac's.
-
-### Not looked into
-
-- Whether Slint, QuickJS (the MCP server) and minifb build in MSYS2; all three name Windows as supported.
-- The speed build (`machine/pgo.sh`): it is GCC's, and MSYS2's compiler is GCC, so it may work as it is.
-- The test programs for the unit (`test/*/build.sh`): clang and lld exist in MSYS2.
-- Sound, the window's touches, USB pass-through.
-
-## An order to work in
-
-Each step has a result that can be checked.
-
-1. **Way A**, for a reference: in WSL 2 (Ubuntu 24.04), follow the README's "from source". Result: `./ihu check`,
-   or the first FAIL line.
-2. **MSYS2, UCRT64**: the compiler, `meson`, `ninja`, `python`, `pkgconf`, `glib2`, `pixman`, `libslirp`,
-   `libepoxy`, `SDL2` or `gtk3`, `dtc`, `mtools`, `imagemagick`, `rust`, `git`, `patch`, `diffutils`. The exact
-   package names were not checked: `pacman -Ss NAME`.
-3. **QEMU with the machine, without graphics**: a `MINGW*` branch in `machine/setup.sh`; the three `mmap` places.
-   Result: `build/qemu-system-arm.exe -M help` lists `ihu-h2`.
-4. **The tool builds**: on Windows itself, `cargo build --release --no-default-features` in `tool/`. It
-   type-checks from Linux; what the first real build and run show is new. A fix goes into `tool/src/sys.rs`, in
-   the Windows branch, the Linux and Mac branches unchanged.
-5. **A unit**: `ihu import DUMP`. It needs only files and `mtools`. Result: "unit ... is ready: image C built
-   2024-02-19, 407 modules".
-6. **A start without graphics**: `IHU_GL=off`, 120 s. Result: the line `<Startup> WinMain End` in `out/ser0.txt`.
-   This proves machine, tool, sockets, disk code and stand-ins.
-7. **`ihu check`**: the graphics points fail, the rest should pass.
-8. **Graphics through ANGLE.** Result: the home screen in `ihu shot`, then `ihu check` 56 of 56, `ihu limits` 18.
-9. Window and sound, the panel, the MCP server, `ihu-dim` and its window, filtered internet, the speed build.
-10. A Windows job in `.github/workflows/build.yml`.
-
-## Getting the work back
-
-As with the Mac: the repository is generated from a working copy on the Linux PC, and the next export overwrites a
-change that exists only in the repository. Work on a branch (`git switch -c windows`), push it, open a pull
-request; on the Linux PC it is tested (`./ihu check` with one processor and four, the tests, `./ihu limits`,
-`./ihu off`), carried into the working copy and exported again. Write into this page what was run on Windows and
-what happened; a step that was built but not run is "not tried".
+1. **Not tried**: sound (it is DirectSound; a start with a `.wav` file made none, the unit had played nothing), a click in QEMU's
+   own window, traffic through `--net filtered` (a start with it was complete), `ihu try` with an app, `cmd`, `console`, `limits`
+   and `tone` (they need sensus-kit or sensus-ihu), `ihu-dim window`, a choice made in a file chooser, Ctrl-C at a console.
+2. **No package and no job** in `.github/workflows/build.yml`. A package would have to carry the libraries that QEMU takes from
+   MSYS2.
+3. **A real game pad** (`/dev/input`) is Linux's; a scripted one was not tried.
+4. After these changes Linux and macOS were **not** built or run again: `./ihu check` there comes first.

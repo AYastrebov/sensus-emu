@@ -865,7 +865,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
         let (weak, state) = (ui.as_weak(), state.clone());
         ui.on_import_dim(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut c = Command::new(conf::root().join("ihu-dim"));
+            let mut c = Command::new(crate::sys::dim_program(&conf::root()));
             c.stdin(Stdio::null()).current_dir(conf::root()).arg("import").args(paths(&ui.get_dim_files())).arg("--to").arg(dim_folder());
             job(&ui, &state, "import the driver display's files", c);
         });
@@ -943,7 +943,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
             if !dim_assets() {
                 return say(&text, "driver display: no display files for its own look. Import a driver display's update files: the tab Unit, \"Driver display\"");
             }
-            let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+            let mut c = std::process::Command::new(crate::sys::dim_program(&conf::root()));
             c.arg("window").arg("--board").arg("live").arg("-o").arg(&out);
             if map {
                 c.arg("--map").arg("live").arg("--background").arg("2");
@@ -967,7 +967,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
             if !dim_assets() {
                 return say(&text, "head-up display: no display files. Import a driver display's update files: the tab Unit, \"Driver display\"");
             }
-            let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+            let mut c = std::process::Command::new(crate::sys::dim_program(&conf::root()));
             c.arg("window").arg("--hud").arg(layout.to_string()).arg("--board").arg("live").arg("-o").arg(&out);
             if mirror {
                 c.arg("--hud-mirror");
@@ -1035,7 +1035,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
                 if !wanted || !dim_assets() {
                     return;
                 }
-                let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+                let mut c = std::process::Command::new(crate::sys::dim_program(&conf::root()));
                 c.arg("frames").arg(&file).arg("--hud").arg(layout.to_string()).arg("--board").arg("live").arg("-o").arg(&out);
                 if mirror {
                     c.arg("--hud-mirror");
@@ -1064,7 +1064,7 @@ pub fn run(set: Settings, compact: bool, out: PathBuf) -> Res<()> {
                 if !wanted || !dim_assets() {
                     return;
                 }
-                let mut c = std::process::Command::new(conf::root().join("ihu-dim"));
+                let mut c = std::process::Command::new(crate::sys::dim_program(&conf::root()));
                 c.arg("frames").arg(&file).arg("--board").arg("live").arg("-o").arg(&out);
                 if map {
                     c.arg("--map").arg("live").arg("--background").arg("2");

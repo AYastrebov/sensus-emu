@@ -4,7 +4,7 @@
 
 ```sh
 git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
-machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 8 patches
+machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 9 patches
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
 machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a unit: profile-guided rebuild, the start a seventh faster (a Mac: a fifth)
 ./ihu doctor
@@ -18,12 +18,12 @@ machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a uni
 - `console/build.sh` and `test/*/build.sh` build the small ARM programs with the kit's toolchain
   ([sensus-kit](https://github.com/AYastrebov/sensus-kit); name its folder in `IHU_KIT`).
 
-The eight patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
+The nine patches to QEMU itself: `qemu-sev.patch` (an event sent to a sleeping processor was lost: needed for four
 processors), `qemu-usb-settle.patch` (a stick takes a moment after a port reset), `qemu-speed.patch` (translated
 code survives the unit's address-space switches), `qemu-ohci-short.patch` (a full speed device's short packet was not
 counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first one made right for ARM hosts),
 `qemu-lookup.patch` (a block found before a TLB flush is checked, not searched for), `qemu-cocoa-nap.patch` and
-`qemu-mac-lock.patch` (Mac only: no App Nap; a taken lock is tried for a moment before the thread sleeps).
+`qemu-mac-lock.patch` (Mac only: no App Nap; a taken lock is tried for a moment before the thread sleeps), `qemu-win-links.patch` (Windows only: copies for links).
 
 ## After a change
 
@@ -31,7 +31,7 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 1` | 56 PASS lines each, 2 min |
 | `tool/` | `(cd tool && cargo test --release)` | 92 passed |
-| anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
+| anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `windows-sys`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
 | graphics (`machine/ihu_gl.h`, `ihu_gles.h`) | `./ihu limits` | 20 PASS |

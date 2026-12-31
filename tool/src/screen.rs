@@ -9,7 +9,7 @@ const PIXELS: usize = 1024; // in words
 
 pub struct Screen {
     file: PathBuf,
-    id: u64,
+    id: Option<u64>,
     map: crate::sys::Shared,
     words: *mut u32,
     pub w: u32,
@@ -31,7 +31,7 @@ impl Screen {
         }
         let map = crate::sys::Shared::open(&f, len)?;
         let words = map.at as *mut u32;
-        let mut s = Screen { file, id: crate::sys::file_id(&m), map, words, w: 0, h: 0, seen: 0 };
+        let mut s = Screen { id: crate::sys::file_id(&file), file, map, words, w: 0, h: 0, seen: 0 };
         (s.w, s.h) = (s.word(1).load(Ordering::Acquire), s.word(2).load(Ordering::Acquire));
         let fits = (1..=4096).contains(&s.w) && (1..=4096).contains(&s.h) && (PIXELS + (s.w * s.h) as usize) * 4 <= s.map.len;
         (s.word(0).load(Ordering::Acquire) == MAGIC && fits).then_some(s)
@@ -41,7 +41,7 @@ impl Screen {
     }
     /// still the file that lies there: a new run makes a new one
     pub fn current(&self) -> bool {
-        std::fs::metadata(&self.file).is_ok_and(|m| crate::sys::file_id(&m) == self.id)
+        self.id.is_some() && crate::sys::file_id(&self.file) == self.id
     }
     /// somebody looks: to be said more often than once a second
     pub fn ask(&self) {

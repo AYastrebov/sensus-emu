@@ -240,6 +240,7 @@ fn absolute(p: PathBuf) -> PathBuf {
 }
 
 fn main() {
+    crate::sys::prepare(&conf::root());
     qemu::watch_signals();
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => std::process::exit(code),

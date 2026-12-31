@@ -291,8 +291,8 @@ static void sata_erase(void)
     if (sata.ro) {
         /* fresh pages in place of the private copy; the file is not ours
          * to change */
-        if (mmap(sata.img, sata.bytes, PROT_READ | PROT_WRITE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) {
+        sata.img = ihu_map_zeros(sata.img, sata.bytes);
+        if (!sata.img) {
             error_report("IHU_HDD: cannot erase the disk in memory");
             exit(1);
         }
@@ -761,7 +761,7 @@ static void sata_init(void)
     if (!f || !*f) {
         return;
     }
-    fd = open(f, sata.ro ? O_RDONLY : O_RDWR);
+    fd = open(f, (sata.ro ? O_RDONLY : O_RDWR) | O_BINARY);
     if (fd < 0 || fstat(fd, &st) < 0 || st.st_size < 512 || (st.st_size & 511)) {
         error_report("IHU_HDD: %s must be a file of whole sectors%s", f,
                      sata.ro ? "" : ", and writable");
@@ -769,10 +769,15 @@ static void sata_init(void)
     }
     sata.bytes = st.st_size;
     sata.sectors = st.st_size / 512;
-    sata.img = mmap(NULL, st.st_size, PROT_READ | PROT_WRITE,
-                    sata.ro ? MAP_PRIVATE : MAP_SHARED, fd, 0);
-    if (sata.img == MAP_FAILED) {
+    sata.img = ihu_map(fd, st.st_size, sata.ro);
+    if (!sata.img) {
+#ifdef _WIN32
+        error_report("IHU_HDD: cannot map %s (Windows error %lu; it needs as "
+                     "much free memory and page file as the disk is large)",
+                     f, GetLastError());
+#else
         error_report("IHU_HDD: cannot map %s", f);
+#endif
         exit(1);
     }
     if (sata.ro) {

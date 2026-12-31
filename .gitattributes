@@ -1,0 +1,3 @@
+# the shell scripts and patches fail with Windows line ends; its own scripts want them
+* text=auto eol=lf
+*.cmd text eol=crlf

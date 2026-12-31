@@ -18,7 +18,7 @@ pub fn part(file: &Path, n: usize) -> Res<String> {
     match parts.get(n - 1) {
         // FAT of any kind: a disk of ours has type c, a real one may have another
         Some(part) if part.fat() => match part.start.checked_mul(512) {
-            Some(at) => Ok(format!("{}@@{at}", p(file))),
+            Some(_) => Ok(crate::sys::mtools_at(file, part.start)),
             None => err(format!("{}: partition {n} starts nowhere", file.display())),
         },
         Some(part) => err(format!("{}: partition {n} is not FAT (its type is {:x})", file.display(), part.kind)),
@@ -71,6 +71,7 @@ pub fn mkhdd(file: &Path) -> Res<()> {
 fn partitions(file: &Path) -> Res<()> {
     const MIB: u64 = 2048;
     let f = std::fs::File::create(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    crate::sys::sparse(&f);
     f.set_len(8 << 30).map_err(|e| format!("{}: {e}", file.display()))?;
     drop(f);
     let sizes = [512, 1024, 2048, 256, 512, 512, 1024, 256, 256].map(|m| m * MIB);
@@ -83,7 +84,7 @@ fn partitions(file: &Path) -> Res<()> {
 
 /// an empty FAT32 file system with two sectors to a cluster in the partition at `start` (sectors), by mtools
 pub fn format(file: &Path, start: u64, size: u64, label: &str) -> Res<()> {
-    let at = format!("{}@@{}", p(file), start * 512);
+    let at = crate::sys::mtools_at(file, start);
     sh("mformat", &["-i", &at, "-F", "-c", "2", "-v", label, "-T", &size.to_string(), "-H", &start.to_string(), "-h", "255", "-s", "63", "::"]).map(|_| ())
 }
 

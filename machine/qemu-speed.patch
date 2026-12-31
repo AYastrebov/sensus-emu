@@ -127,7 +127,7 @@ index 7f7c208..6e347d9 100644
 +            if (++n & 0xff) {
 +                cpu_relax();
 +            } else {
-+                sched_yield();
++                g_thread_yield();
 +            }
 +        }
 +    }
