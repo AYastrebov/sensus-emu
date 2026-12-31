@@ -61,6 +61,7 @@ machine/ihu_subcmd.h
 machine/ihu_sub.h
 machine/ihu_tab.h
 machine/ihu_usb.h
+machine/package-linux.sh
 machine/package-win.sh
 machine/pgo.sh
 machine/qemu-cocoa-nap.patch

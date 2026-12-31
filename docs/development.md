@@ -7,6 +7,7 @@ git clone --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
 machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/arm, adds Kconfig and meson lines, applies 9 patches
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
 machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a unit: profile-guided rebuild, the start a seventh faster (a Mac: a fifth)
+machine/package-linux.sh               # in a git clone, after the build: dist/sensus-emu-DATE-linux-x86_64.zip, which runs without Rust and holds no firmware (Windows: package-win.sh)
 ./ihu doctor
 ```
 
