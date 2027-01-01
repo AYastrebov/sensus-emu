@@ -49,22 +49,43 @@ that runs here can still fail in a car: [`docs/status.md`](docs/status.md) says 
 
 ## Start
 
-**From a release** (Linux x86_64, or a Mac with Apple silicon; the three programs built; needs no Rust and no compiler):
+**From a release** (the three programs built; needs no Rust and no compiler). Take the `.zip` for your system from
+the [releases](https://github.com/AYastrebov/sensus-emu/releases); each has a `START-….txt` with its steps:
+
+| System | Package | Needs |
+|---|---|---|
+| Linux, x86-64 | `sensus-emu-…-linux-x86_64.zip` | Ubuntu 24.04 or a system as new (glibc 2.39); the packages below |
+| macOS, Apple silicon | `sensus-emu-…-macos-arm64.zip` | macOS 15 or newer; `brew install glib pixman libslirp mtools` |
+| Windows 11, x86-64 | `sensus-emu-…-windows-x86_64.zip` | nothing more: its libraries are in it |
 
 ```sh
-unzip sensus-emu-*-linux-x86_64.zip && cd sensus-emu-*/      # a Mac: tar xzf sensus-emu-*.tar.gz
+unzip sensus-emu-*.zip && cd sensus-emu-*/
 ./ihu import /path/to/emmc-dump      # once: a unit from your own eMMC dump; the dump is only read
+./ihu mkhdd                          # once: an empty hard disk, for apps
 ./ihu doctor                         # is everything there and fitting together
 ./ihu panel                          # the window: Start, the unit's screen, the driver display, settings, tools
 ```
 
-The Linux package is built on Ubuntu 24.04 by `.github/workflows/build.yml` (glibc 2.39 or newer); one built that way
-was tried on Fedora 45, nowhere else. It needs GTK 3, libepoxy, Mesa, libslirp, PipeWire's library and `mtools`.
-Its unit starts in about 40 s; a build of your own with `machine/pgo.sh` is faster.
+**Linux**: the helper programs and libraries, most of which a desktop already has:
 
-The Mac's package is built on macOS 15 and needs that or a newer one, and `brew install glib pixman libslirp mtools`.
-It is not notarised by Apple: after a download with a browser, once, `xattr -dr com.apple.quarantine .` in its folder.
-Its unit starts in about 45 s (33 after `machine/pgo.sh`).
+```sh
+# Ubuntu 24.04 or newer:
+sudo apt install mtools unzip zenity libglib2.0-0t64 libpixman-1-0 libfdt1 libepoxy0 libegl1 libgles2 libgbm1 \
+  libgtk-3-0t64 libslirp0 libpipewire-0.3-0t64 libusb-1.0-0 libfontconfig1 libgl1-mesa-dri
+# Fedora:
+sudo dnf install mtools unzip zenity
+```
+
+The package is built in an Ubuntu 24.04 container (`.github/workflows/build.yml` does the same). One built that way
+passed `./ihu check` 56 of 56 in a clean Ubuntu 24.04 container and on Fedora 45; it was not tried on an Ubuntu
+desktop, nor on any other system. Its unit starts in about 34 s when the package was made with the speed build
+(`machine/pgo.sh`, as the one of release 0.1.0 was), in about 36 s otherwise.
+
+**macOS**: the package is not notarised by Apple: once, `xattr -dr com.apple.quarantine .` in its folder. Keep the
+folder's path short (macOS refuses socket paths of more than about 75 characters). Its unit starts in about 35 s.
+
+**Windows**: the commands are `.\ihu` and `.\ihu-dim`, from PowerShell or cmd; the unit starts in 42 to 45 s.
+More: [`docs/windows.md`](docs/windows.md).
 
 **From source on Linux**:
 
@@ -94,8 +115,7 @@ machine/pgo.sh                       # optional, 5 min: the start takes 33 s ins
 
 What to do when a step fails, and what does not work on a Mac: [`docs/macos.md`](docs/macos.md).
 
-**On Windows 11**, from a package or from source with MSYS2 and Rust: [`docs/windows.md`](docs/windows.md). There the commands are `.\ihu` and
-`.\ihu-dim`, from PowerShell or cmd.
+**On Windows 11** from source, with MSYS2 and Rust: [`docs/windows.md`](docs/windows.md).
 
 Then, on all:
 
@@ -135,7 +155,7 @@ Apps need two libraries that are not included: [`libs/README.md`](libs/README.md
 
 ## What the PC needs
 
-A Mac: [`docs/macos.md`](docs/macos.md). Otherwise Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
+A Mac: [`docs/macos.md`](docs/macos.md). Windows 11: [`docs/windows.md`](docs/windows.md). Otherwise Linux with an OpenGL ES 3 driver that has EGL's surfaceless platform (Mesa), Rust, a C compiler and ninja for QEMU,
 and `mtools`. For single features: PipeWire (sound on the PC),
 ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https://github.com/AYastrebov/sensus-kit)
 (the console agent and the test programs). Apps also need two libraries that are not included: `libs/README.md`.
@@ -143,7 +163,7 @@ ImageMagick (pictures as PNG), clang and lld with the SDK of [sensus-kit](https:
 
 ## State
 
-One board (IHU 3.2), one dump, one author's PC. It was never started from another unit's dump, and nothing here was
+One board (IHU 3.2), one dump, one author's three machines (Linux, a Mac, Windows). It was never started from another unit's dump, and nothing here was
 compared with a car. Not modelled: phones (the Bluetooth chip answers, but there is no radio, and no CarPlay or
 Android Auto by cable), the tuner, cameras; the navigation's own map is not drawn. `docs/status.md` says what was tried.
 

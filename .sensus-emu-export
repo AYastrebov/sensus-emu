@@ -36,6 +36,7 @@ docs/macos.md
 docs/status.md
 docs/windows.md
 .gitattributes
+.github/ISSUE_TEMPLATE/report.md
 .github/workflows/build.yml
 .gitignore
 ihu
