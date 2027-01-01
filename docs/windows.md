@@ -102,7 +102,8 @@ Needs about 12 GB free: the dump (7 GB), MSYS2 with its packages (2 GB), QEMU's 
 1. **Not tried**: sound (it is DirectSound; a start with a `.wav` file made none, the unit had played nothing), a click in QEMU's
    own window, traffic through `--net filtered` (a start with it was complete), `ihu try` with an app, `cmd`, `console`, `limits`
    and `tone` (they need sensus-kit or sensus-ihu), `ihu-dim window`, a choice made in a file chooser, Ctrl-C at a console.
-2. **No job** in `.github/workflows/build.yml`: a package is made by hand, with `machine/package-win.sh`. It was run on the PC it
-   was made on, with MSYS2 off the path, and on no other.
+2. **The job `windows`** in `.github/workflows/build.yml` (MSYS2 on the runner, then `machine/package-win.sh`) was written on
+   Linux on 2027-01-01 and had not passed a run on GitHub when it was pushed. The package of release 0.1.0 was made by hand;
+   it was run on the PC it was made on, with MSYS2 off the path, and on no other.
 3. **A real game pad** (`/dev/input`) is Linux's; a scripted one was not tried.
 4. After these changes Linux and macOS were **not** built or run again: `./ihu check` there comes first.
