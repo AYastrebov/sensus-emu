@@ -1,6 +1,6 @@
-# Builds the emulator for Linux x86_64 and for a Mac with Apple silicon: QEMU 11.1.0 with the machine, the tool and the
-# driver display's renderer. A run on a tag v* attaches the packages to that tag's release, when both are built; any
-# other run keeps them as the run's artifacts.
+# Builds the emulator for Linux x86_64, for a Mac with Apple silicon and for Windows x86_64: QEMU 11.1.0 with the
+# machine, the tool and the driver display's renderer. A run on a tag v* attaches the packages to that tag's release,
+# when all three are built; any other run keeps them as the run's artifacts.
 # No firmware is involved: the build needs no dump, and no test here starts a unit.
 name: build
 on:
@@ -153,9 +153,85 @@ jobs:
             ${{ steps.package.outputs.name }}.tar.gz
             ${{ steps.package.outputs.name }}.tar.gz.sha256
 
+  windows:
+    # a Windows runner's minutes cost a private repository twice those of Linux: there by hand and for a tag only
+    if: github.event_name != 'pull_request' || !github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      # .gitattributes keeps the line ends; this is for the clone of QEMU
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      # the runner's own MSYS2 in C:\msys64, where machine/package-win.sh and ihu.cmd look for it; the Windows path
+      # stays visible in its shell, for cargo
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          path-type: inherit
+          install: >-
+            git patch diffutils make flex bison unzip
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-pixman mingw-w64-ucrt-x86_64-libslirp mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-mtools
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The machine from an earlier run
+        id: machine
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/qemu-system-arm.exe
+            build/*.dll
+            angle
+          key: machine-windows-2025-qemu-11.1.0-${{ hashFiles('machine/**') }}
+      - name: QEMU 11.1.0 with the machine
+        if: steps.machine.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          git clone -q -c core.autocrlf=false --depth 1 -b v11.1.0 https://gitlab.com/qemu-project/qemu.git qemu-src
+          machine/setup.sh
+          ninja -C build qemu-system-arm.exe
+      - name: The machine is in it
+        shell: msys2 {0}
+        run: build/qemu-system-arm.exe -M help | grep ihu-h2
+      # the tests from PowerShell, as a user runs the tool; MSYS2's programs (mtools) after Windows' own on the path
+      - name: The tool
+        run: |
+          $env:PATH += ";C:\msys64\ucrt64\bin;C:\msys64\usr\bin"
+          cd tool
+          cargo test --release
+      - name: The driver display's renderer
+        run: |
+          $env:PATH += ";C:\msys64\ucrt64\bin;C:\msys64\usr\bin"
+          cd dim
+          cargo test --release
+      - name: Package
+        id: package
+        shell: msys2 {0}
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) ver=$GITHUB_REF_NAME ;; *) ver=$(git rev-parse --short HEAD) ;; esac
+          name=sensus-emu-$ver-windows-x86_64
+          machine/package-win.sh "$name"
+          # the package's own programs start, with MSYS2 off the path
+          (cd "dist/$name" && env PATH="$(cygpath -u "$SYSTEMROOT")/System32" cmd //c "ihu.cmd help" > /dev/null)
+          (cd "dist/$name" && env PATH="$(cygpath -u "$SYSTEMROOT")/System32" cmd //c "ihu.cmd doctor" || true)
+          mv "dist/$name.zip" "dist/$name.zip.sha256" .
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.zip
+            ${{ steps.package.outputs.name }}.zip.sha256
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -181,12 +257,16 @@ jobs:
           `brew install glib pixman libslirp mtools`. The programs are not notarised by Apple: if a browser
           downloaded the package, `xattr -dr com.apple.quarantine sensus-emu-*` in the folder it was unpacked in, once.
 
+          **Windows 11 x86_64** (a `.zip` with the libraries it needs: no MSYS2, no Rust). The commands are `.\ihu` and
+          `.\ihu-dim`, from PowerShell; the programs are not signed, so Windows may ask once. `START-WINDOWS.txt` has the steps.
+
           Rust and a C compiler are only needed to change it. The builds are without the profile-guided step
           (`machine/pgo.sh`), so the unit starts more slowly: in about 35 s instead of 30 on Linux, 45 s instead of 33 on a
           Mac.
 
           Source of the programs in it: this repository at this tag, and QEMU v11.1.0 with the nine patches in
-          `machine/` (GPL-2.0-or-later). The Mac's package also has ANGLE's libraries (`angle/lib`, with their licences).
+          `machine/` (GPL-2.0-or-later). The Mac's and the Windows package also have ANGLE's libraries, with their licences;
+          the Windows one has MSYS2's libraries too (`runtime/README.txt` names them).
           N
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
           gh release upload "$GITHUB_REF_NAME" sensus-emu-*.zip sensus-emu-*.tar.gz sensus-emu-*.sha256 --clobber
