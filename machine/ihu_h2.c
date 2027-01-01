@@ -56,6 +56,7 @@ typedef struct IhuState {
     qemu_irq spi[NUM_SPI];
     int iolog;              /* lines per address, IHU_IOLOG (0: none) */
     ARMCPU *cpu0;
+    DeviceState *gic;
 } IhuState;
 
 static IhuState ihu;
@@ -870,6 +871,8 @@ static bool tdg_write(hwaddr a, uint64_t v)
 #include "ihu_usb.h"
 #include "ihu_pad.h"
 #include "ihu_snd.h"
+#include "ihu_vcp.h"
+#include "ihu_fdp.h"
 
 /*
  * The RAM disk: DMARDSK.dll keeps a disk of 1 GiB in the memory above 4 GiB
@@ -962,7 +965,7 @@ static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
 
     if (sub_read(a, &r) || lvs_read(a, &r) || bt_read(a, &r) || rd_read(a, &r) ||
         sata_read(a, &r) || eth_read(a, &r) || apix_read(a, &r) ||
-        usb_read(a, &r) || snd_read(a, &r)) {
+        usb_read(a, &r) || snd_read(a, &r) || vcp_read(a, &r) || fdp_read(a, &r)) {
         return r;
     }
     if (s == 1) {                       /* HSCIF: SCFSR, SCFDR */
@@ -1011,6 +1014,9 @@ static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
     }
     r >>= sh;
     io_log(a, "r", r, size);
+    if (vcp_mine(a)) {
+        vcp_log(a, "r", r);
+    }
     return r;
 }
 
@@ -1076,6 +1082,11 @@ static void io_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     }
     ihu_reg_put(a, val);
     io_log(a, "w", val, size);
+    if (vcp_mine(a)) {
+        vcp_log(a, "w", val);
+        vcp_write(a, val);
+        fdp_write(a, val);
+    }
     /*
      * The unit lets go of its own power: the kernel sets bit 15 at
      * e6150990 and then takes pin 12 of GPIO4 down (notes/shutdown.md).
@@ -1237,6 +1248,8 @@ static void ihu_h2_init(MachineState *machine)
     ihu_end_init();
 #endif
     ihu.iolog = e ? atoi(e) : 2;
+    vcp.log = getenv("IHU_VCPLOG") ? atoi(getenv("IHU_VCPLOG")) : 0;
+    vcp.version = getenv("IHU_VCPVER") ? strtoul(getenv("IHU_VCPVER"), NULL, 0) : 0;
     ihu.regs = g_hash_table_new(NULL, NULL);
     ihu.seen = g_hash_table_new(NULL, NULL);
 
@@ -1298,6 +1311,7 @@ static void ihu_h2_init(MachineState *machine)
     sysbus_mmio_map(gicbus, 1, GIC_BASE + 0x2000);
     for (n = 0; n < NUM_SPI; n++) {
         ihu.spi[n] = qdev_get_gpio_in(gic, n);
+        ihu.gic = gic;
     }
     for (n = 0; n < smp; n++) {
         DeviceState *c = DEVICE(qemu_get_cpu(n));

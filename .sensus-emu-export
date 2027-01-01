@@ -50,6 +50,7 @@ machine/ihu_apix.h
 machine/ihu_bt.h
 machine/ihu_du.h
 machine/ihu_eth.h
+machine/ihu_fdp.h
 machine/ihu_gles.h
 machine/ihu_gl.h
 machine/ihu_h2.c
@@ -62,6 +63,7 @@ machine/ihu_subcmd.h
 machine/ihu_sub.h
 machine/ihu_tab.h
 machine/ihu_usb.h
+machine/ihu_vcp.h
 machine/package-linux.sh
 machine/package-win.sh
 machine/pgo.sh
@@ -97,7 +99,13 @@ notes/subcpu-repeats.md
 notes/subcpu-start.md
 notes/vcm-link.md
 notes/vcm-route.md
+notes/video-decoder.md
 README.md
+standin/uvcs_dec/build.sh
+standin/uvcs_dec/entry.s
+standin/uvcs_dec/uvcs_dec.c
+test/drivers/build.sh
+test/drivers/drivers.c
 test/limits/build.sh
 test/limits/limits.c
 test/open/build.sh
@@ -130,4 +138,5 @@ tool/src/sys.rs
 tool/src/unit.rs
 tool/src/usb.rs
 tool/src/vcm.rs
+tool/src/vdec.rs
 tool/ui/panel.slint

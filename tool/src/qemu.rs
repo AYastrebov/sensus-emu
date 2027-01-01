@@ -277,7 +277,7 @@ impl Machine {
             "vcm" | "filtered" => {
                 let (ours, theirs) = (o.join("vcm.sock"), o.join("qemu.sock"));
                 let allow = (set.network == "filtered").then(|| crate::gate::names(&set.allow));
-                modem = Some(vcm::start(&ours, &theirs, &o.join("vcm.txt"), car.drive.clone(), allow)?);
+                modem = Some(vcm::start(&ours, &theirs, &o.join("vcm.txt"), car.drive.clone(), allow, std::env::var_os("IHU_PHONE").is_some())?);
                 let dev = format!("dgram,id=n0,{},{}", crate::sys::netdev_at("local", &theirs)?, crate::sys::netdev_at("remote", &ours)?);
                 c.args(["-netdev", &dev, "-net", "nic,netdev=n0"]);
             }
@@ -304,6 +304,12 @@ impl Machine {
         c.args(&run.extra);
 
         c.env("IHU_IOLOG", set.log_devices.to_string());
+        // the video decoder's other half; a unit without it runs as before, without pictures from the decoder
+        #[cfg(feature = "video")]
+        match crate::vdec::start(&o.join("vdec.txt")) {
+            Ok(port) => drop(c.env("IHU_VDEC", port.to_string())),
+            Err(e) => eprintln!("ihu: {e}"),
+        }
         c.env("IHU_TIME", set.clock_after.to_string());
         if !set.graphics {
             c.env("IHU_GL", "off");

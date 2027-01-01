@@ -14,6 +14,8 @@ sha2 = "0.10"
 toml = "0.8"
 serde_json = { version = "1", optional = true }
 # the MCP server runs an agent's JavaScript (src/mcp.rs)
+# the PC's side of the video decoder (src/vdec.rs): OpenH264, built from its source, which is C++
+openh264 = { version = "0.9", optional = true }
 rquickjs = { version = "0.15.0", default-features = false, features = ["std"], optional = true }
 
 [profile.release]
@@ -26,7 +28,9 @@ debug = false
 slint-build = { version = "=1.19.1", optional = true }
 
 [features]
-default = ["panel", "mcp"]
+default = ["panel", "mcp", "video"]
+# the unit's video decoder, decoded on this PC (src/vdec.rs)
+video = ["dep:openh264"]
 # the window with the settings; without it (--no-default-features) the program builds in seconds
 panel = ["dep:slint", "dep:slint-build"]
 # the MCP server (`ihu mcp`): QuickJS, which is C and so needs the target's C compiler

@@ -64,7 +64,9 @@ static struct {
     bool log;
     uint32_t reg[0x100];            /* +0x000 to +0x3fc */
     uint32_t tx, rx;                /* the next entry of each ring */
-    uint64_t n_tx, n_rx, n_drop;
+    uint64_t n_tx, n_rx, n_drop, n_full;
+    uint32_t rx_was;
+    bool seq;
     /* the PHY's management pins */
     uint32_t pir;
     uint64_t mdio_in;               /* the bits the unit clocked out */
@@ -234,6 +236,7 @@ static ssize_t eth_receive(NetClientState *nc, const uint8_t *buf, size_t size)
     if (!eth.rx) {
         eth.rx = ETH_R(ETH_RDLAR);
     }
+    eth.rx_was = eth.rx;
     while (at < size) {
         uint32_t st, room, addr, n;
 
@@ -256,6 +259,7 @@ static ssize_t eth_receive(NetClientState *nc, const uint8_t *buf, size_t size)
             ETH_R(ETH_EESR) |= EESR_RDE;
             eth_irq();
             if (!at && guard <= 4096) {
+                eth.n_full++;
                 return 0;
             }
             eth.n_drop++;
@@ -277,6 +281,25 @@ static ssize_t eth_receive(NetClientState *nc, const uint8_t *buf, size_t size)
         eth.rx = (st & ETH_DLE) ? ETH_R(ETH_RDLAR) : eth.rx + 16;
     }
     eth.n_rx++;
+    if (eth.seq && size >= 54 && buf[12] == 8 && buf[13] == 0 && buf[23] == 6) {   /* IHU_ETHSEQ: each TCP frame */
+        int ih = (buf[14] & 15) * 4;
+        uint32_t tl = lduw_be_p(buf + 16) - ih, sum = 6 + tl;   /* the TCP checksum: pseudo header and segment */
+        for (uint32_t i = 0; i < 8; i += 2) {
+            sum += lduw_be_p(buf + 26 + i);
+        }
+        for (uint32_t i = 0; i + 1 < tl && 14 + ih + i + 1 < size; i += 2) {
+            sum += lduw_be_p(buf + 14 + ih + i);
+        }
+        if ((tl & 1) && 14 + ih + tl <= size) {
+            sum += buf[14 + ih + tl - 1] << 8;
+        }
+        sum = (sum & 0xffff) + (sum >> 16);
+        sum = (sum & 0xffff) + (sum >> 16);
+        fprintf(stderr, "ethseq %" PRId64 " seq %u len %u at %08x next %08x sum %s frame %zu ip %u\n",
+                qemu_clock_get_us(QEMU_CLOCK_REALTIME), ldl_be_p(buf + 14 + ih + 4),
+                tl - ((buf[14 + ih + 12] >> 4) * 4), eth.rx_was, eth.rx, sum == 0xffff ? "ok" : "BAD",
+                size, lduw_be_p(buf + 16));
+    }
     if (eth.log) {
         fprintf(stderr, "eth rx %zu bytes from %02x:%02x:%02x:%02x:%02x:%02x "
                 "type %02x%02x\n", size, buf[6], buf[7], buf[8], buf[9],
@@ -696,8 +719,9 @@ static void eth_exit(void)
 {
     if (eth.n_tx || eth.n_rx || eth.n_drop) {
         fprintf(stderr, "eth: %" PRIu64 " frames sent, %" PRIu64
-                " received, %" PRIu64 " dropped, %" PRIu64 " I2C transfers\n",
-                eth.n_tx, eth.n_rx, eth.n_drop, eth.n_i2c);
+                " received, %" PRIu64 " dropped, %" PRIu64 " times the ring was full, %"
+                PRIu64 " I2C transfers\n",
+                eth.n_tx, eth.n_rx, eth.n_drop, eth.n_full, eth.n_i2c);
     }
 }
 
@@ -743,6 +767,7 @@ static void eth_init(void)
     NICInfo *nd = qemu_find_nic_info("ihu-eth", true, NULL);
 
     eth.log = getenv("IHU_ETHLOG") != NULL;
+    eth.seq = getenv("IHU_ETHSEQ") != NULL;
     eth.mdio_bit = -1;
     eth.pir = 8;
     eth.phy[0] = 0x3100;

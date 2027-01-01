@@ -20,6 +20,8 @@ machine/package-linux.sh               # in a git clone, after the build: dist/s
 - `tool/` builds itself: `./ihu` rebuilds when a source is newer. `cargo build --release --no-default-features` in
   `tool/` leaves the panel (Slint) out and builds in seconds.
 - `dim/` is its own crate; `./ihu-dim` rebuilds it the same way.
+- `standin/uvcs_dec/build.sh` builds our `uvcs_dec.dll`, the stand-in for the unit's decoder library; it goes beside the program that uses the decoder (`notes/video-decoder.md`). `IHU_VCPLOG=N` logs the first N accesses to the decoder's and the converters' registers into `io.txt`. `IHU_VDECDUMP=1` keeps the stream the PC's decoder was given as `OUT/vdec.h264` and adds a line for each picture to `vdec.txt`; `IHU_ETHSEQ=1` lists each TCP frame the network card stores, with its checksum and its place in the ring, in `io.txt`.
+- `test/drivers` loads the four drivers of the video path by hand and says how far each gets (`notes/video-decoder.md`)
 - `console/build.sh` and `test/*/build.sh` build the small ARM programs with the kit's toolchain
   ([sensus-kit](https://github.com/AYastrebov/sensus-kit); name its folder in `IHU_KIT`).
 
@@ -35,7 +37,7 @@ counted: the driver in the unit read 0 bytes), `qemu-wfe-order.patch` (the first
 | Changed | Run | Expect |
 |---|---|---|
 | `machine/` or `tool/` | `./ihu check`, and `./ihu check --smp 1` | 56 PASS lines each, 2 min |
-| `tool/` | `(cd tool && cargo test --release)` | 96 passed (95 on Windows) |
+| `tool/` | `(cd tool && cargo test --release)` | 97 passed (96 on Windows, by count; not run there since) |
 | anything system-specific in `tool/` (it all goes into `src/sys.rs`: no other file calls `libc`, `windows-sys`, `std::os` or names a system) or `dim/` | `cargo check --release --no-default-features` for `aarch64-apple-darwin` and for `x86_64-pc-windows-gnu` (`rustup target add` once) | no error for either |
 | `dim/` | `(cd dim && cargo test --release)` | 11 passed |
 | sound | `./ihu tone` | 4 PASS |
