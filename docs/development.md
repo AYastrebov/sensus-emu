@@ -8,8 +8,8 @@ machine/setup.sh                      # links machine/*.{c,h} into qemu-src/hw/a
 ninja -C build qemu-system-arm        # about 5 min the first time; seconds after an edit in machine/
 machine/pgo.sh                        # optional, 10 min (a Mac: 5), needs a unit: profile-guided rebuild, the start a seventh faster (a Mac: a fifth)
 machine/package-linux.sh               # in a git clone, after the build: dist/sensus-emu-DATE-linux-x86_64.zip, which runs without Rust and holds no firmware (Windows: package-win.sh)
-# a package runs on systems as new as the one it was built on, or newer: built in an ubuntu:24.04 container (the packages of .github/workflows/build.yml,
-# libusb-1.0-0-dev, rustup, then setup.sh, ninja, package-linux.sh) it needs glibc 2.39 and ran `./ihu check` 56 of 56 in a clean Ubuntu 24.04
+# a package runs on systems as new as the one it was built on, or newer: built in an ubuntu:24.04 container (as the job `linux` of
+# .github/workflows/build.yml does: its packages, rustup, then setup.sh, ninja, package-linux.sh) it needs glibc 2.39 and ran `./ihu check` 56 of 56 in a clean Ubuntu 24.04
 # container and on Fedora 45 (PC, 2026-12-31). pgo.sh works in the container too, with a dump mounted read-only: a start then takes
 # 34 s on this PC (30 s for a build made on Fedora 45, which needs glibc 2.44)
 ./ihu doctor

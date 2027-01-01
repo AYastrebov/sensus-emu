@@ -52,7 +52,7 @@ that runs here can still fail in a car: [`docs/status.md`](docs/status.md) says 
 **From a release** (Linux x86_64, or a Mac with Apple silicon; the three programs built; needs no Rust and no compiler):
 
 ```sh
-tar xzf sensus-emu-*.tar.gz && cd sensus-emu-*/
+unzip sensus-emu-*-linux-x86_64.zip && cd sensus-emu-*/      # a Mac: tar xzf sensus-emu-*.tar.gz
 ./ihu import /path/to/emmc-dump      # once: a unit from your own eMMC dump; the dump is only read
 ./ihu doctor                         # is everything there and fitting together
 ./ihu panel                          # the window: Start, the unit's screen, the driver display, settings, tools

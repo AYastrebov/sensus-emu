@@ -13,23 +13,34 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    # in a container of its own, so that the package does not change with the runner's image: programs built on
+    # Ubuntu 24.04 need glibc 2.39 and run there, on newer Ubuntus and on Fedora (docs/development.md)
+    container: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v7
+      # before the checkout: with git there, it makes a real clone, which machine/package-linux.sh reads its file list from
       - name: Packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build python3-venv pkg-config flex bison patch \
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ninja-build python3-venv pkg-config flex bison patch \
             libglib2.0-dev libpixman-1-dev libfdt-dev libepoxy-dev libegl-dev libgles-dev libgbm-dev libgtk-3-dev \
-            libslirp-dev libpipewire-0.3-dev \
+            libslirp-dev libpipewire-0.3-dev libusb-1.0-0-dev \
             libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcursor-dev \
-            mtools
+            mtools git curl ca-certificates build-essential zip unzip binutils
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       # the machine takes most of the time; it is built again only when a file in machine/ changed
       - name: The machine from an earlier run
         id: machine
         uses: actions/cache@v6
         with:
           path: build/qemu-system-arm
-          key: machine-ubuntu-24.04-qemu-11.1.0-${{ hashFiles('machine/**') }}
+          key: machine-ubuntu-24.04-container-qemu-11.1.0-${{ hashFiles('machine/**') }}
       - name: QEMU 11.1.0 with the machine
         if: steps.machine.outputs.cache-hit != 'true'
         run: |
@@ -39,40 +50,30 @@ jobs:
       - name: The machine is in it
         run: build/qemu-system-arm -M help | grep ihu-h2
       - name: The tool
-        run: |
-          cd tool
-          cargo test --release
-          cargo build --release
+        run: cd tool && cargo test --release
       - name: The driver display's renderer
-        run: |
-          cd dim
-          cargo test --release
-          cargo build --release
+        run: cd dim && cargo test --release
+      # machine/package-linux.sh builds the two Rust programs once more without this runner's paths, checks that the
+      # package starts without Rust and holds nothing of a unit, and makes the .zip. No machine/pgo.sh here: it needs a dump
       - name: Package
         id: package
         run: |
           case "$GITHUB_REF" in refs/tags/*) ver=$GITHUB_REF_NAME ;; *) ver=$(git rev-parse --short HEAD) ;; esac
           name=sensus-emu-$ver-linux-x86_64
-          mkdir -p "dist/$name"
-          # the sources as they are in git, then the three programs: built later, so the launchers take them as current
-          git ls-files -z | grep -zv '^\.github/' | tar --null -T - -cf - | tar -xf - -C "dist/$name"
+          machine/package-linux.sh "$name"
           for f in build/qemu-system-arm tool/target/release/ihu dim/target/release/ihu-dim; do
-            install -D -m 755 "$f" "dist/$name/$f"
-            strip "dist/$name/$f"
+            v=$(objdump -T "dist/$name/$f" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+            echo "$f needs $v"
+            [ "$(printf '%s\n' "$v" GLIBC_2.39 | sort -V | tail -1)" = GLIBC_2.39 ] || { echo "newer than Ubuntu 24.04 has"; exit 1; }
           done
-          # the package runs without Rust: the launchers start what is built
-          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu help | head -3 && env PATH=/usr/bin:/bin ./ihu doctor || true)
-          (cd "dist/$name" && env PATH=/usr/bin:/bin ./ihu help > /dev/null)
-          tar -C dist -czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          ls -la "$name.tar.gz"
+          mv "dist/$name.zip" "dist/$name.zip.sha256" .
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.name }}
           path: |
-            ${{ steps.package.outputs.name }}.tar.gz
-            ${{ steps.package.outputs.name }}.tar.gz.sha256
+            ${{ steps.package.outputs.name }}.zip
+            ${{ steps.package.outputs.name }}.zip.sha256
 
   macos:
     # a Mac's minutes cost a private repository many times those of Linux: there by hand and for a tag only
@@ -173,8 +174,8 @@ jobs:
           The emulator, built. Unpack it, then `./ihu import /path/to/your-emmc-dump`, `./ihu doctor`, `./ihu panel`.
           No firmware is included: you bring the dump of your own head unit. `README.md` in the package has the rest.
 
-          **Linux x86_64** (built on Ubuntu 24.04; needs glibc 2.39 or newer). At run time: GTK 3, libepoxy with EGL,
-          Mesa, libslirp, PipeWire's library, fontconfig, and `mtools`.
+          **Linux x86_64** (a `.zip`; built on Ubuntu 24.04, needs glibc 2.39 or newer). At run time: GTK 3, libepoxy with
+          EGL, Mesa, libslirp, PipeWire's library, libusb, fontconfig, and `mtools`; `START-LINUX.txt` in it lists them.
 
           **macOS arm64** (Apple silicon; built on macOS 15, needs it or a newer one). At run time, from Homebrew:
           `brew install glib pixman libslirp mtools`. The programs are not notarised by Apple: if a browser
@@ -188,4 +189,4 @@ jobs:
           `machine/` (GPL-2.0-or-later). The Mac's package also has ANGLE's libraries (`angle/lib`, with their licences).
           N
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
-          gh release upload "$GITHUB_REF_NAME" sensus-emu-*.tar.gz sensus-emu-*.sha256 --clobber
+          gh release upload "$GITHUB_REF_NAME" sensus-emu-*.zip sensus-emu-*.tar.gz sensus-emu-*.sha256 --clobber
