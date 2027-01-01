@@ -46,6 +46,8 @@ applies nine small patches to QEMU itself. Each file's head comment says what th
 | `ihu_sub.h`, `ihu_subcmd.h` | the vehicle processor ("sub-CPU") on a serial port: link, answers to the unit's commands, and what the car reports unasked (speed, gear, clock, night, doors, trip counters, odometer), the shutdown | `notes/subcpu-*.md`, `notes/car-config.md` |
 | `ihu_sata.h` | the SATA controller and one ATA disk | the unit sets an ATA password; it is kept and checked |
 | `ihu_eth.h` | Ethernet: controller, PHY, and the switch chip the unit sets up over I2C | frames go to the tool through a socket |
+| `ihu_vcp.h` | the chip's video decoder: its identity, so that its driver loads, and the requests of our stand-in for the decoder library (`standin/uvcs_dec`) | the stream goes to the tool (`vdec.rs`) over a local port, the picture comes back into the unit's memory; `notes/video-decoder.md` |
+| `ihu_fdp.h` | the chip's picture converters (FDP1): a copy of a picture of two planes | the unit's decoder component sends every picture through one |
 | `ihu_usb.h` | three USB hosts (QEMU's EHCI and OHCI behind the chip's bridge) | a stick on the first |
 | `ihu_pad.h` | an Xbox One S pad on the first host's OHCI, following a pad of the PC or driven by a script | what `ihu pad` puts in |
 | `ihu_snd.h` | sound out: three wave outputs through the audio DMA; the music output is taken | `notes/sound-chip.md` |
@@ -84,6 +86,7 @@ One Rust program, `ihu`; `ui/panel.slint` is the panel. Every module's first com
 | `pad.rs` | the pad: in, out, press, hold |
 | `vcm.rs` | the unit's network: an Ethernet endpoint in user space (ARP, ping, UDP, a small TCP), and on it the **modem stand-in** (the VCM protocol on UDP 50000: position, Wi-Fi sequence, gateway announcement) |
 | `dim.rs` | the **driver display stand-in**: takes `DIMManager`'s TCP connection, reads every message, answers, keeps the state |
+| `vdec.rs` | the PC's side of the video decoder: H.264 to pictures with OpenH264 (feature `video`) | the machine asks it through the port in `IHU_VDEC` |
 | `sys.rs` | everything that differs between operating systems, and the only file that calls `libc` or `windows-sys` or names a system: the local lines to QEMU (sockets with a file's name; on Windows ports of 127.0.0.1), other programs by their number, signals, file locks, the shared screen file, the window and sound names for QEMU, file choosers (`docs/macos.md`, `docs/windows.md`) |
 | `mbr.rs` | the partition table of a disk file, read and written by our own code |
 | `gate.rs` | `filtered`: name lookups against the allow list, and TCP out (`passt`, or a second QEMU without a machine) only to addresses such an answer named |
@@ -119,6 +122,7 @@ agree. A lock file makes one unit per folder and one writer per disk.
 | 198.18.34.1 | the unit (fixed) | |
 | 198.18.32.1 | the car's modem (VCM): our stand-in | UDP 50000 the modem protocol; UDP 50023 our console |
 | 198.18.24.1 | the driver display: our stand-in | TCP 50000 |
+| 198.18.32.1 | with `--phone`: this PC's own port of the same number | TCP 5277 only (`vcm.rs` `PHONE_PORT`; carried by a `passt` of its own, `gate.rs` `start_to_this_pc`) |
 
 The unit has no default route of its own: it adds one when the modem announces itself as the internet gateway,
 which the stand-in does only in `filtered`.

@@ -9,7 +9,7 @@ MINGW*|MSYS*|UCRT*)
   # line that takes the file in from here; its own headers are then found beside it
   rm -f "$S/hw/arm/ihu_h2.c"; echo '#include "../../../machine/ihu_h2.c"' > "$S/hw/arm/ihu_h2.c" ;;
 *)
-for f in ihu_h2.c ihu_gl.h ihu_map.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_bt.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done ;;
+for f in ihu_h2.c ihu_gl.h ihu_map.h ihu_gles.h ihu_tab.h ihu_du.h ihu_lvs.h ihu_bt.h ihu_sub.h ihu_subcmd.h ihu_sata.h ihu_eth.h ihu_apix.h ihu_usb.h ihu_pad.h ihu_snd.h ihu_vcp.h ihu_fdp.h; do ln -sf ../../../machine/$f "$S/hw/arm/$f"; done ;;
 esac
 grep -q ihu_h2 "$S/hw/arm/meson.build" || echo "arm_common_ss.add(when: 'CONFIG_IHU_H2', if_true: files('ihu_h2.c'))" >> "$S/hw/arm/meson.build"
 grep -q IHU_H2 "$S/hw/arm/Kconfig" || cat >> "$S/hw/arm/Kconfig" <<'K'

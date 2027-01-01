@@ -184,10 +184,29 @@ pub fn answer(query: &[u8], end: usize, code: u8, found: &[[u8; 4]]) -> Vec<u8> 
 impl Gate {
     /// `unit`: the unit's address; `modem` and `mac`: whom it takes for its gateway
     pub fn start(allow: Vec<String>, unit: [u8; 4], modem: [u8; 4], mac: [u8; 6]) -> Result<Gate, String> {
+        Gate::start_as(allow, unit, modem, mac, false)
+    }
+
+    /// The carrier for `--phone` (see `Vcm::phone`): the same program, but here the gateway's address IS this PC, so
+    /// that a connection to the modem's address arrives at this PC's own port of that number. It is given nothing but
+    /// the frames `to_this_pc` passes. Only with `passt`.
+    pub fn start_to_this_pc(unit: [u8; 4], modem: [u8; 4], mac: [u8; 6]) -> Result<Gate, String> {
+        if !has_passt() {
+            return Err("--phone needs the program passt, which is not installed".into());
+        }
+        Gate::start_as(vec![], unit, modem, mac, true)
+    }
+
+    /// A frame of the unit's for this PC's own port: it has gone (the caller has checked address and port).
+    pub fn to_this_pc(&mut self, frame: &[u8]) {
+        self.carry(frame);
+    }
+
+    fn start_as(allow: Vec<String>, unit: [u8; 4], modem: [u8; 4], mac: [u8; 6], this_pc: bool) -> Result<Gate, String> {
         // Not in the run's folder: where SELinux confines passt (Fedora), it may make its socket in the user's runtime folder
         // or in /tmp and nowhere else, and it then ends without a word.
         let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
-        let socket = run.join(format!("ihu-out-{}.sock", std::process::id()));
+        let socket = run.join(format!("ihu-{}-{}.sock", if this_pc { "phone" } else { "out" }, std::process::id()));
         let _ = std::fs::remove_file(&socket);
         let ip = |a: [u8; 4]| format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3]);
         let mac = mac.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
@@ -196,7 +215,11 @@ impl Gate {
         let passt = has_passt();
         let child = if passt {
             let mut c = Command::new("passt");
-            c.args(["--foreground", "--quiet", "--one-off", "--ipv4-only", "--no-dhcp", "--no-map-gw", "--no-udp", "--no-icmp"])
+            c.args(["--foreground", "--quiet", "--one-off", "--ipv4-only", "--no-dhcp", "--no-udp", "--no-icmp"]);
+            if !this_pc {
+                c.arg("--no-map-gw");
+            }
+            c
                 .args(["--tcp-ports", "none", "--address", &ip(unit), "--netmask", "16", "--gateway", &ip(modem), "--mac-addr", &mac])
                 .arg("--socket")
                 .arg(&socket);
@@ -281,7 +304,12 @@ impl Gate {
         if frame.len() < 34 || !self.named.contains_key(&to) || !public(to) {
             return false;
         }
-        let Some(link) = self.link.as_mut() else { return true };
+        self.carry(frame);
+        true
+    }
+
+    fn carry(&mut self, frame: &[u8]) {
+        let Some(link) = self.link.as_mut() else { return };
         let mut m = vec![];
         let mac: [u8; 6] = frame[6..12].try_into().unwrap();
         if self.told != Some(mac) {
@@ -302,7 +330,6 @@ impl Gate {
             // half a frame may be written: the stream is of no use any more
             self.link = None;
         }
-        true
     }
 
     /// what has come back: frames from the internet's side, and lookups that are done

@@ -16,4 +16,6 @@ not affiliated with or endorsed by Volvo Cars. It is for testing your own apps o
 | The shape of the MCP server (two tools that take code) | Cloudflare's "code mode" | an idea, no code |
 | The carrier package's icons and manifest (`console/carrier`) | [AYastrebov/sensus-stopwatch](https://github.com/AYastrebov/sensus-stopwatch) | MIT, the same author |
 | On a Mac and on Windows: OpenGL ES through Metal or Direct3D 11 | [ANGLE](https://chromium.googlesource.com/angle/angle), as built by Chromium, out of an [Electron](https://github.com/electron/electron) release; headers of the [Khronos](https://github.com/KhronosGroup) registries | BSD-3-Clause, MIT; Apache-2.0 and MIT; not included, fetched by `machine/angle.sh` |
+| H.264 decoding on the PC for the unit's video decoder (`tool/src/vdec.rs`, feature `video`) | [OpenH264](https://github.com/cisco/openh264) by Cisco, through the crate [openh264](https://crates.io/crates/openh264), built from source | BSD-2-Clause |
+| The register names of the picture converter (`machine/ihu_fdp.h`) | Linux's driver `rcar_fdp1.c` | names and offsets only, no code |
 | Rust crates | `tool/Cargo.lock`, `dim/Cargo.lock` | each its own; Slint is used under GPL-3.0 |

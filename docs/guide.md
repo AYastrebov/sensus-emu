@@ -102,7 +102,7 @@ FOLDER`, and answer Yes when the unit asks (about 70 s in). The app is in the ap
 The VBF is made with a USB packer such as [vbf-usb-pack](https://github.com/madboydwg/vbf-usb-pack).
 
 Tried: Stopwatch, Files, NES Player, Jelly, Boink, the Slint showcase, DIM Test, and a trial app for the driver display.
-Not tried: Android Auto+.
+Android Auto+ 3.8.31 opens and shows its pages, and with `--phone` connects to a real phone; a trial build of it shows the phone's picture (below, and `docs/status.md`).
 
 ## The hard disk
 
@@ -232,6 +232,28 @@ with an Allow button. The switch and the names work at once in a running unit, a
 ./ihu run 600 --net filtered --allow "example.org api.example.net"
 ./ihu wifi                     # ticks Wi-Fi in the unit's settings and connects to the stand-in's network: PASS, 3 min
 ```
+
+### A phone for Android Auto+
+
+`--phone` lets the unit reach one port of this PC: 5277, at the modem's address. That is where Android Auto on a phone
+waits for a head unit. Nothing else of this PC can be reached, and it is only for the run that has the flag.
+
+```sh
+adb forward tcp:5277 tcp:5277       # the phone on the cable; on it: Android Auto's settings, tap Version ten times, menu: Start head unit server
+mkdir -p stick/AAProdigy && printf 'wireless = 1\r\nphone_address = 198.18.32.1\r\ndriver_display_map = 0\r\n' > stick/AAProdigy/settings.txt
+./ihu try path/to/AndroidAutoPlus/build/pkg 300 --window --phone --usb stick
+```
+
+`vcm.txt` has a line when the unit connects (`phone: ...`); with `IHU_GATELOG=1` every frame. The phone must be
+unlocked, or Android Auto waits at "check your phone". `driver_display_map = 0` switches the app's map for the driver
+display off: with it on, the app crashed here at the start of two sessions of three.
+
+The stock app connects and says that there is no picture: nobody loads the unit's video decoder drivers here, and its
+decoder library drives a chip the machine does not have. A picture needs a build of the app that does two things
+before it opens the decoder: load the four drivers, and load our stand-in library from its own folder
+(`standin/uvcs_dec/build.sh`, then `build/uvcs_dec.dll` beside the app's program). With that the phone's screen is on
+the unit's, 30 pictures a second, and touches reach the phone (PC, a Pixel 10; `notes/video-decoder.md`). The PC
+decodes the stream (OpenH264, in `./ihu`).
 
 ## Graphics: the unit's limits
 

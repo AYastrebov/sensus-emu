@@ -23,6 +23,8 @@ mod pad;
 mod usb;
 mod gate;
 mod vcm;
+#[cfg(feature = "video")]
+mod vdec;
 
 use conf::{err, Res, Settings};
 use std::path::PathBuf;
@@ -117,6 +119,9 @@ Flags, before or after the command; each changes one setting for this call:
   --sound on|F.wav  what the unit plays, on this PC or into a file (off: nowhere, the default)
   --net NAME      vcm, closed, open, none    --keep FOLDER   a unit that remembers what it writes
   --net filtered --allow \"NAMES\"   the unit reaches these names by TCP and no other (default: our apps' two)
+  --phone         with --net vcm or filtered: the unit reaches, at the modem's address 198.18.32.1, this PC's port
+                  5277 and no other. `adb forward tcp:5277 tcp:5277` leads from there to a phone on the cable that
+                  waits for a head unit (Android Auto, developer menu: Start head unit server). Needs passt
   --no-hdd        a unit without hard disk   --pos LAT,LON   where the modem stand-in says the car is
   --speed KMH     the car drives from the start --route FILE  along this way (GPX, or lines of lat, lon)
   --unit NAME     which imported dump        --disk FILE     another hard disk file than hdd.img
@@ -192,6 +197,8 @@ fn parse(args: Vec<String>, set: Settings) -> Res<Args> {
             }
             "--smp" => a.set.processors = value("--smp")?.parse().map_err(|_| "--smp takes a number")?,
             "--window" => a.set.window = true,
+            // for this run only, and never from the settings file: see vcm::PHONE_PORT
+            "--phone" => std::env::set_var("IHU_PHONE", "1"),
             "--sound" => {
                 let v = value("--sound")?;
                 a.set.sound = if v == "on" || v == "off" { v } else { absolute(PathBuf::from(v)).to_string_lossy().into_owned() };

@@ -464,6 +464,8 @@ struct Vcm {
     console: crate::console::Console,
     /// frames that QEMU did not take (it was not reading and its queue was full): thrown away, and counted
     dropped: std::cell::Cell<u64>,
+    /// when the cable is free again (`send`)
+    free_at: std::cell::Cell<Instant>,
     told_dropped: u64,
     /// the way out of `network = "filtered"`; None: nothing leaves this PC
     gate: Option<crate::gate::Gate>,
@@ -474,7 +476,14 @@ struct Vcm {
     /// with a way out: when we last told the unit that the modem is its gateway, and whether it has agreed
     route_asked: f64,
     route_in: bool,
+    /// `--phone`: a second carrier, to this PC's own port PHONE_PORT and nothing else; None: there is none
+    phone: Option<crate::gate::Gate>,
 }
+
+/// Where Android Auto on a phone waits for a head unit ("Start head unit server"). With `--phone` a connection of the
+/// unit's to the modem's address and this port arrives at this PC's port of the same number, where
+/// `adb forward tcp:5277 tcp:5277` leads to a phone on the cable. Nothing else of this PC is reachable.
+pub const PHONE_PORT: u16 = 5277;
 
 fn csum(d: &[u8]) -> u16 {
     let mut s: u32 = d.chunks(2).map(|c| (c[0] as u32) << 8 | *c.get(1).unwrap_or(&0) as u32).sum();
@@ -546,6 +555,16 @@ impl Vcm {
         if frame.len() < 60 {
             frame.resize(60, 0);
         }
+        // Frames go to the unit no faster than it takes them: a full one each millisecond (12 Mbit/s). Its network
+        // card has room for 128, but behind the card the unit, at an emulated processor's speed, refuses runs of 15
+        // to 35 frames of a burst that comes at a cable's pace, and the sender's repeats cost a phone's picture
+        // seconds. Measured with a phone: at 0.12 ms a frame one in seven was refused, at 0.5 ms 0.2 %, at 1 ms none.
+        let now = Instant::now();
+        let free = self.free_at.get();
+        if free > now {
+            std::thread::sleep(free - now);
+        }
+        self.free_at.set(free.max(now) + Duration::from_nanos(frame.len() as u64 * 670));
         // An error is nothing to act on: QEMU is not there yet, or gone. But a queue that is full (QEMU is alive
         // and not reading: stopped, or the unit's network is not up) must not hold us for ever: the socket
         // gives up after a moment (SEND_WAIT), the frame is lost as on a cable, and we go on.
@@ -592,8 +611,13 @@ impl Vcm {
     /// Wait up to 100 ms for a frame from the unit; with a way out, for one from there too. True: the unit's
     /// socket has (or may have) one.
     fn wait(&self) -> bool {
-        let Some(link) = self.gate.as_ref().and_then(|g| g.link()) else { return true };
-        crate::sys::wait_either(&self.sock, link, 100)
+        let gate = self.gate.as_ref().and_then(|g| g.link());
+        match (self.phone.as_ref().and_then(|g| g.link()), gate) {
+            // both: we can wait for two only, so the phone's, and a short while (the way out is looked at after it)
+            (Some(phone), other) => crate::sys::wait_either(&self.sock, phone, if other.is_some() { 5 } else { 100 }),
+            (None, Some(link)) => crate::sys::wait_either(&self.sock, link, 100),
+            (None, None) => true,
+        }
     }
     /// lines of the gate for the log; one that begins with "once:" is written the first time only
     fn notes(&mut self, notes: Vec<String>) {
@@ -655,6 +679,23 @@ impl Vcm {
             self.dns_answer(port, &a);
         }
         self.notes(got.notes);
+    }
+    /// what came back from this PC's port for the phone: to the unit, if it is that and nothing else
+    fn phone_in(&mut self) {
+        let Some(got) = self.phone.as_mut().map(|g| g.poll()) else { return };
+        for f in got.frames {
+            let ihl = if f.len() > 14 { (f[14] & 15) as usize * 4 } else { 0 };
+            if f.len() >= 14 + ihl + 20 && ihl >= 20 && f[12..14] == [8, 0] && f[23] == 6 && f[26..30] == VCM_IP && f[14 + ihl..16 + ihl] == PHONE_PORT.to_be_bytes() {
+                if self.gate_log {
+                    let t = tcp_line(&f);
+                    self.say(&format!("phone in:  {t}"));
+                }
+                self.send(f);
+            }
+        }
+        for n in got.notes {
+            self.say(&format!("phone: {}", n.trim_start_matches("once:")));
+        }
     }
     fn tell_unit(&mut self, data: &[u8]) {
         self.say(&format!("VCM -> IHU {}  {}", hex(data), describe(data)));
@@ -847,6 +888,19 @@ impl Vcm {
         } else if proto == 6 && p.len() >= 14 {
             let port = u16::from_be_bytes([p[2], p[3]]);
             let first = p[13] & 0x3f == 2;
+            if dip == VCM_IP && port == PHONE_PORT && self.phone.is_some() {
+                if self.gate_log {
+                    let t = tcp_line(f);
+                    self.say(&format!("phone out: {t}"));
+                }
+                if first {
+                    self.say(&format!("phone: the unit connects to {}:{port}; it is passed to this PC's port {port}", ip(&dip)));
+                }
+                if let Some(g) = self.phone.as_mut() {
+                    g.to_this_pc(f);
+                }
+                return;
+            }
             // the way out, for an address that an answer of ours has named (never one of the car's own network)
             let out = dip[..2] != VCM_IP[..2] && self.gate.as_mut().is_some_and(|g| g.out(f, dip));
             if out && self.gate_log {
@@ -912,7 +966,8 @@ impl Drop for Handle {
 
 /// `ours`: the socket we listen on; `theirs`: QEMU's; `log`: the file the exchange is written to
 /// `allow`: None, and nothing leaves this PC; or the names the unit may reach (network = "filtered")
-pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::drive::Drive>, allow: Option<Vec<String>>) -> Result<Handle, String> {
+/// `phone`: the unit reaches this PC's port PHONE_PORT at the modem's address (`--phone`)
+pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::drive::Drive>, allow: Option<Vec<String>>, phone: bool) -> Result<Handle, String> {
     let _ = std::fs::remove_file(ours);
     let _ = std::fs::remove_file(theirs);
     let sock = crate::sys::dgram(ours).map_err(|e| format!("{}: {e}", ours.display()))?;
@@ -937,14 +992,20 @@ pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::
         dim_ask: log.with_file_name("dim.ask"),
         console: crate::console::Console::new(log.parent().unwrap_or(Path::new("."))),
         dropped: std::cell::Cell::new(0),
+            free_at: std::cell::Cell::new(Instant::now()),
         told_dropped: 0,
         dir: log.parent().unwrap_or(Path::new(".")).to_path_buf(),
         gate: None,
         gate_log: std::env::var_os("IHU_GATELOG").is_some(),
         route_asked: 0.0,
         route_in: false,
+        phone: None,
     };
     v.internet(allow)?;
+    if phone {
+        v.phone = Some(crate::gate::Gate::start_to_this_pc(v.unit_ip, VCM_IP, VCM_MAC)?);
+        v.say(&format!("phone: a connection of the unit's to 198.18.32.1:{PHONE_PORT} reaches this PC's port {PHONE_PORT} (adb forward tcp:{PHONE_PORT} tcp:{PHONE_PORT} leads on to a phone); nothing else of this PC"));
+    }
     let _ = std::fs::remove_file(&v.dim_ask);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -961,6 +1022,7 @@ pub fn start(ours: &Path, theirs: &Path, log: &Path, car: std::sync::Arc<crate::
                 }
             }
             v.gate_in();
+            v.phone_in();
             let now = v.t0.elapsed().as_secs_f64();
             v.route_ask(now);
             for m in v.machine.tick(now) {
@@ -1204,12 +1266,14 @@ mod tests {
             dim_ask: dir.join("dim.ask"),
             console: crate::console::Console::new(&dir),
             dropped: std::cell::Cell::new(0),
+            free_at: std::cell::Cell::new(Instant::now()),
             told_dropped: 0,
             dir: dir.clone(),
             gate: None,
             gate_log: false,
             route_asked: 0.0,
             route_in: false,
+            phone: None,
         };
         (v, qemu, dir)
     }
